@@ -199,6 +199,17 @@ function callerRates(items, interviews) {
   };
 }
 
+const RESULTS_PAGE_SIZE = 10;
+
+function visibleResultPages(current, total) {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, index) => index + 1);
+  }
+  const start = Math.max(1, Math.min(current - 2, total - 4));
+  const end = Math.min(total, start + 4);
+  return Array.from({ length: end - start + 1 }, (_, index) => start + index);
+}
+
 function interviewDateKey(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
@@ -228,13 +239,15 @@ function ReportPage() {
   const [memberFilter, setMemberFilter] = useState('all');
   const [stageFilter, setStageFilter] = useState('all');
   const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [toDate, setToDate] = useState(() => interviewDateKey(new Date()));
   const [search, setSearch] = useState('');
   const [reportTab, setReportTab] = useState('analytics');
   const [analyticsFrom, setAnalyticsFrom] = useState('');
-  const [analyticsTo, setAnalyticsTo] = useState('');
+  const [analyticsTo, setAnalyticsTo] = useState(() =>
+    interviewDateKey(new Date()),
+  );
   const [profileFrom, setProfileFrom] = useState('');
-  const [profileTo, setProfileTo] = useState('');
+  const [profileTo, setProfileTo] = useState(() => interviewDateKey(new Date()));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
@@ -247,6 +260,7 @@ function ReportPage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [editingResultId, setEditingResultId] = useState('');
   const [deletingId, setDeletingId] = useState('');
+  const [resultsPage, setResultsPage] = useState(1);
 
   const loadData = useCallback(async () => {
     if (!profile) return;
@@ -373,6 +387,20 @@ function ReportPage() {
     toDate,
     search,
   ]);
+
+  const resultsPageCount = Math.max(
+    1,
+    Math.ceil(rows.length / RESULTS_PAGE_SIZE),
+  );
+  const currentResultsPage = Math.min(resultsPage, resultsPageCount);
+  const pagedRows = rows.slice(
+    (currentResultsPage - 1) * RESULTS_PAGE_SIZE,
+    currentResultsPage * RESULTS_PAGE_SIZE,
+  );
+
+  useEffect(() => {
+    setResultsPage(1);
+  }, [callerFilter, memberFilter, stageFilter, fromDate, toDate, search]);
 
   const analyticsPeriodRows = useMemo(() => {
     return interviews.filter((item) => {
@@ -806,7 +834,7 @@ function ReportPage() {
               setMemberFilter('all');
               setStageFilter('all');
               setFromDate('');
-              setToDate('');
+              setToDate(interviewDateKey(new Date()));
               setSearch('');
             }}
           >
@@ -953,6 +981,52 @@ function ReportPage() {
                   : `${rows.length} interview${rows.length === 1 ? '' : 's'}`}
               </p>
             </div>
+            {rows.length > 0 ? (
+              <div className="report-pagination">
+                <p>
+                  Showing {(currentResultsPage - 1) * RESULTS_PAGE_SIZE + 1}–
+                  {Math.min(
+                    currentResultsPage * RESULTS_PAGE_SIZE,
+                    rows.length,
+                  )}{' '}
+                  of {rows.length}
+                </p>
+                <div className="report-pagination__controls">
+                  <button
+                    type="button"
+                    className="report-pagination__arrow"
+                    disabled={currentResultsPage <= 1}
+                    aria-label="Previous page"
+                    onClick={() => setResultsPage(currentResultsPage - 1)}
+                  >
+                    ‹
+                  </button>
+                  {visibleResultPages(currentResultsPage, resultsPageCount).map(
+                    (page) => (
+                      <button
+                        key={page}
+                        type="button"
+                        className={
+                          page === currentResultsPage ? 'is-active' : ''
+                        }
+                        onClick={() => setResultsPage(page)}
+                      >
+                        {page}
+                      </button>
+                    ),
+                  )}
+                  <button
+                    type="button"
+                    className="report-pagination__arrow"
+                    disabled={currentResultsPage >= resultsPageCount}
+                    aria-label="Next page"
+                    onClick={() => setResultsPage(currentResultsPage + 1)}
+                  >
+                    ›
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </div>
 
           <div className="report-table-wrap">
@@ -979,7 +1053,7 @@ function ReportPage() {
                     </td>
                   </tr>
                 ) : null}
-                {rows.map((item) => {
+                {pagedRows.map((item) => {
                   const start = new Date(item.start_time);
                   const end = new Date(item.end_time);
                   const busy =
