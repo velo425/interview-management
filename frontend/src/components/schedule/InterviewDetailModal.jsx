@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { formatTimeBySetting } from '../../lib/calendarSettings';
+import { DeleteButton, EditButton } from '../ui/ActionButtons';
+import { openDashboardPath } from '../../lib/navigation';
 import {
   DEFAULT_INTERVIEW_STAGE,
   INTERVIEW_STAGES,
@@ -96,6 +98,7 @@ function InterviewDetailModal({
   const [jobId, setJobId] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [stage, setStage] = useState(DEFAULT_INTERVIEW_STAGE);
+  const [prompt, setPrompt] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -105,6 +108,7 @@ function InterviewDetailModal({
     setJobId(resolveJobId(interview, jobs));
     setCompanyName(interviewCompanyName(interview) || '');
     setStage(resolveStage(interview));
+    setPrompt(interview.interview_prompt || '');
     setEditing(false);
     setError('');
     setSubmitting(false);
@@ -121,6 +125,7 @@ function InterviewDetailModal({
         jobId: '',
         companyName: '',
         stage: DEFAULT_INTERVIEW_STAGE,
+        prompt: '',
       };
     }
     return {
@@ -128,6 +133,7 @@ function InterviewDetailModal({
       jobId: resolveJobId(interview, jobs),
       companyName: interviewCompanyName(interview) || '',
       stage: resolveStage(interview),
+      prompt: interview.interview_prompt || '',
     };
   }, [interview, jobs]);
 
@@ -137,7 +143,8 @@ function InterviewDetailModal({
     (callerId !== baseline.callerId ||
       jobId !== baseline.jobId ||
       companyName.trim() !== baseline.companyName.trim() ||
-      stage !== baseline.stage);
+      stage !== baseline.stage ||
+      prompt.trim() !== baseline.prompt.trim());
 
   if (!interview) return null;
 
@@ -161,6 +168,7 @@ function InterviewDetailModal({
     interview.stage && interview.stage !== 'Onboarding'
       ? interview.stage
       : DEFAULT_INTERVIEW_STAGE;
+  const promptLabel = String(interview.interview_prompt || '').trim();
 
   function goToCaller() {
     if (!interview.caller_id) return;
@@ -170,14 +178,14 @@ function InterviewDetailModal({
 
   function goToJob() {
     if (!jobTargetId) return;
-    onClose();
-    navigate(`/dashboard/jobs/${jobTargetId}`);
+    openDashboardPath(`/dashboard/jobs/${jobTargetId}`);
   }
 
   function goToMember() {
     if (!interview.invited_member?.id) return;
-    onClose();
-    navigate(`/dashboard/team/members/${interview.invited_member.id}`);
+    openDashboardPath(
+      `/dashboard/team/members/${interview.invited_member.id}`,
+    );
   }
 
   function handleJobChange(nextJobId) {
@@ -193,6 +201,7 @@ function InterviewDetailModal({
     setJobId(baseline.jobId);
     setCompanyName(baseline.companyName);
     setStage(baseline.stage);
+    setPrompt(baseline.prompt);
     setError('');
   }
 
@@ -217,6 +226,7 @@ function InterviewDetailModal({
         job_title: selectedJob?.job_title || interviewJobTitle(interview) || '',
         company_name: companyName.trim(),
         stage,
+        interview_prompt: prompt.trim() || null,
       });
       setEditing(false);
     } catch (err) {
@@ -365,6 +375,17 @@ function InterviewDetailModal({
                   ))}
                 </select>
               </DetailRow>
+
+              <DetailRow icon={<PromptIcon />}>
+                <textarea
+                  className="interview-detail__control interview-detail__prompt"
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  placeholder="Interview prompt"
+                  aria-label="Interview prompt"
+                  rows={4}
+                />
+              </DetailRow>
             </>
           ) : (
             <>
@@ -403,6 +424,16 @@ function InterviewDetailModal({
               <DetailRow icon={<FlagIcon />}>
                 <span className="interview-detail__stage">{stageLabel}</span>
               </DetailRow>
+
+              <DetailRow icon={<PromptIcon />}>
+                {promptLabel ? (
+                  <span className="interview-detail__prompt-text">
+                    {promptLabel}
+                  </span>
+                ) : (
+                  '—'
+                )}
+              </DetailRow>
             </>
           )}
         </div>
@@ -437,22 +468,9 @@ function InterviewDetailModal({
               ) : (
                 <>
                   {canEditInterview ? (
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      onClick={() => setEditing(true)}
-                    >
-                      Edit
-                    </button>
+                    <EditButton onClick={() => setEditing(true)} />
                   ) : null}
-                  <button
-                    type="button"
-                    className="btn-outline-pill btn-outline-pill--danger"
-                    onClick={onCancelBooking}
-                  >
-                    <TrashIcon />
-                    Remove
-                  </button>
+                  <DeleteButton onClick={onCancelBooking}>Remove</DeleteButton>
                 </>
               )
             ) : (
@@ -554,6 +572,20 @@ function BuildingIcon() {
   );
 }
 
+function PromptIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+      <path
+        d="M7 4.5h10a2 2 0 0 1 2 2V20l-4-2.2L11 20l-4-2.2V6.5a2 2 0 0 1 2-2z"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+      />
+      <path d="M9 9h6M9 12.5h6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function FlagIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
@@ -562,18 +594,5 @@ function FlagIcon() {
   );
 }
 
-function TrashIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M4 7h16M9 7V5h6v2M8 7l1 12h6l1-12"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
 
 export default InterviewDetailModal;

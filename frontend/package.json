@@ -11,13 +11,18 @@
     "google-drive-oauth": "node scripts/google-drive-oauth.mjs"
   },
   "dependencies": {
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "@mui/icons-material": "^9.6.0",
+    "@mui/material": "^9.6.0",
     "@supabase/supabase-js": "^2.119.0",
     "date-holidays": "^3.38.0",
     "mammoth": "^1.13.0",
     "pdf-parse": "^2.4.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.5"
+    "react-router-dom": "^7.18.5",
+    "recharts": "^3.11.3"
   },
   "devDependencies": {
     "@types/react": "^19.3.0",

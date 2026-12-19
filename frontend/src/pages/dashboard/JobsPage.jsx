@@ -2,11 +2,51 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import UserMenu from '../../components/dashboard/UserMenu';
 import JobFormModal from '../../components/team/JobFormModal';
+import { DeleteButton, EditButton } from '../../components/ui/ActionButtons';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import { useAuth } from '../../context/AuthContext';
+import {
+  fetchCallers,
+  fetchInterviews,
+  fetchTeamMembers,
+} from '../../lib/interviewsApi';
+import { openDashboardPath } from '../../lib/navigation';
 import { canEditWorkspace, isTeamMemberRole } from '../../lib/roles';
-import { createJob, deleteJobs, fetchJobs } from '../../lib/teamApi';
+import { createJob, deleteJobs, fetchJobs, updateJob } from '../../lib/teamApi';
 import './TeamManagementPage.css';
+
+function interviewDateKey(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function formatInterviewDate(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+function shortenLink(url) {
+  const text = String(url || '').trim();
+  if (!text) return '';
+  try {
+    const parsed = new URL(text);
+    const host = parsed.hostname.replace(/^www\./i, '');
+    const hasPath = parsed.pathname && parsed.pathname !== '/';
+    return hasPath ? `${host}/...` : host;
+  } catch {
+    return text.length > 42 ? `${text.slice(0, 42)}…` : text;
+  }
+}
 
 function JobsPage() {
   const navigate = useNavigate();
@@ -14,10 +54,15 @@ function JobsPage() {
   const canEdit = canEditWorkspace(profile?.user_role);
   const isTeamMember = isTeamMemberRole(profile?.user_role);
   const [jobs, setJobs] = useState([]);
-  const [selectedJobIds, setSelectedJobIds] = useState([]);
-  const [expandedJobId, setExpandedJobId] = useState(null);
+  const [interviews, setInterviews] = useState([]);
+  const [members, setMembers] = useState([]);
+  const [callers, setCallers] = useState([]);
+  const [dateFilter, setDateFilter] = useState('');
+  const [profileFilter, setProfileFilter] = useState('all');
+  const [callerFilter, setCallerFilter] = useState('all');
   const [jobFormOpen, setJobFormOpen] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [editingJob, setEditingJob] = useState(null);
+  const [pendingDelete, setPendingDelete] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -26,9 +71,16 @@ function JobsPage() {
     setLoading(true);
     setError('');
     try {
-      const rows = await fetchJobs();
-      setJobs(rows);
-      setSelectedJobIds([]);
+      const [jobRows, interviewRows, memberRows, callerRows] = await Promise.all([
+        fetchJobs(),
+        fetchInterviews(),
+        fetchTeamMembers(),
+        fetchCallers(),
+      ]);
+      setJobs(jobRows);
+      setInterviews(interviewRows);
+      setMembers(memberRows);
+      setCallers(callerRows);
     } catch (err) {
       setError(err.message || 'Failed to load jobs.');
     } finally {
@@ -40,44 +92,79 @@ function JobsPage() {
     loadData();
   }, [loadData]);
 
-  const deleteMessage = useMemo(() => {
-    const count = selectedJobIds.length;
-    return `Delete ${count} job${count === 1 ? '' : 's'}? This cannot be undone.`;
-  }, [selectedJobIds.length]);
+  const interviewsByJob = useMemo(() => {
+    const map = new Map();
+    for (const interview of interviews) {
+      const jobId = interview.job_id || interview.job?.id;
+      if (!jobId) continue;
+      if (!map.has(jobId)) map.set(jobId, []);
+      map.get(jobId).push(interview);
+    }
+    for (const rows of map.values()) {
+      rows.sort((a, b) => new Date(b.start_time) - new Date(a.start_time));
+    }
+    return map;
+  }, [interviews]);
 
-  function toggleJobSelection(id, event) {
-    event.stopPropagation();
-    setSelectedJobIds((current) =>
-      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
-    );
+  const visibleJobs = useMemo(() => {
+    const filtersOn =
+      Boolean(dateFilter) || profileFilter !== 'all' || callerFilter !== 'all';
+    if (!filtersOn) return jobs;
+
+    return jobs.filter((job) => {
+      const linked = interviewsByJob.get(job.id) || [];
+      return linked.some((interview) => {
+        if (dateFilter && interviewDateKey(interview.start_time) !== dateFilter) {
+          return false;
+        }
+        const memberId =
+          interview.invited_member_id || interview.invited_member?.id || '';
+        if (profileFilter !== 'all' && memberId !== profileFilter) return false;
+        if (callerFilter !== 'all' && interview.caller_id !== callerFilter) {
+          return false;
+        }
+        return true;
+      });
+    });
+  }, [jobs, interviewsByJob, dateFilter, profileFilter, callerFilter]);
+
+  function openCreateJob() {
+    setEditingJob(null);
+    setJobFormOpen(true);
   }
 
-  async function handleCreateJob(payload) {
+  function openEditJob(job) {
+    setEditingJob(job);
+    setJobFormOpen(true);
+  }
+
+  async function handleSaveJob(payload) {
     try {
-      await createJob(payload);
+      if (editingJob?.id) {
+        await updateJob(editingJob.id, payload);
+      } else {
+        await createJob(payload);
+      }
+      setEditingJob(null);
       await loadData();
     } catch (err) {
-      setError(err.message || 'Failed to create job.');
+      setError(err.message || 'Failed to save job.');
       throw err;
     }
   }
 
-  async function confirmDeleteJobs() {
-    if (!selectedJobIds.length) return;
+  async function confirmDeleteJob() {
+    if (!pendingDelete?.id) return;
 
     setBusy(true);
     setError('');
     try {
-      await deleteJobs(selectedJobIds);
-      setConfirmOpen(false);
+      await deleteJobs([pendingDelete.id]);
+      setPendingDelete(null);
       await loadData();
     } catch (err) {
-      setError(
-        err.message?.includes('foreign key')
-          ? 'Cannot delete a job that is linked to interviews.'
-          : err.message || 'Failed to delete jobs.',
-      );
-      setConfirmOpen(false);
+      setError(err.message || 'Failed to delete job.');
+      setPendingDelete(null);
     } finally {
       setBusy(false);
     }
@@ -106,23 +193,15 @@ function JobsPage() {
             <div>
               <h2>Suggested jobs</h2>
               <p>
-                {jobs.length} job{jobs.length === 1 ? '' : 's'}
+                {visibleJobs.length} job{visibleJobs.length === 1 ? '' : 's'}
               </p>
             </div>
             {canEdit ? (
               <div className="team-panel__actions">
                 <button
                   type="button"
-                  className="team-btn-danger"
-                  disabled={!selectedJobIds.length || busy}
-                  onClick={() => setConfirmOpen(true)}
-                >
-                  Delete
-                </button>
-                <button
-                  type="button"
                   className="team-btn-primary"
-                  onClick={() => setJobFormOpen(true)}
+                  onClick={openCreateJob}
                 >
                   + Add
                 </button>
@@ -132,107 +211,147 @@ function JobsPage() {
             )}
           </div>
 
-          <div className="job-accordion" role="list">
-            {jobs.length === 0 ? (
-              <div className="job-accordion__empty">
-                {canEdit
+          <div className="job-filters" aria-label="Filter jobs by interview">
+            <label>
+              <span>Date</span>
+              <input
+                type="date"
+                value={dateFilter}
+                onChange={(event) => setDateFilter(event.target.value)}
+              />
+            </label>
+            <label>
+              <span>Profile</span>
+              <select
+                value={profileFilter}
+                onChange={(event) => setProfileFilter(event.target.value)}
+              >
+                <option value="all">All profiles</option>
+                {members.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>Caller</span>
+              <select
+                value={callerFilter}
+                onChange={(event) => setCallerFilter(event.target.value)}
+              >
+                <option value="all">All callers</option>
+                {callers.map((caller) => (
+                  <option key={caller.id} value={caller.id}>
+                    {caller.name || caller.username}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {dateFilter || profileFilter !== 'all' || callerFilter !== 'all' ? (
+              <button
+                type="button"
+                className="job-filters__clear"
+                onClick={() => {
+                  setDateFilter('');
+                  setProfileFilter('all');
+                  setCallerFilter('all');
+                }}
+              >
+                Clear filters
+              </button>
+            ) : null}
+          </div>
+
+          {visibleJobs.length === 0 ? (
+            <div className="team-cards__empty">
+              {jobs.length === 0
+                ? canEdit
                   ? 'No jobs yet. Click Add to create a suggested job.'
-                  : 'No jobs available for your account.'}
-              </div>
-            ) : (
-              jobs.map((job) => {
-                const expanded = expandedJobId === job.id;
+                  : 'No jobs available for your account.'
+                : 'No jobs match these interview filters.'}
+            </div>
+          ) : (
+            <div className="team-cards">
+              {visibleJobs.map((job) => {
+                const linked = interviewsByJob.get(job.id) || [];
                 return (
-                  <article
-                    key={job.id}
-                    className={`job-accordion__item${expanded ? ' is-open' : ''}`}
-                    role="listitem"
-                  >
-                    <div className="job-accordion__head">
-                      {canEdit ? (
-                        <label
-                          className="job-accordion__check"
-                          onClick={(event) => event.stopPropagation()}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={selectedJobIds.includes(job.id)}
-                            onChange={(event) =>
-                              toggleJobSelection(job.id, event)
-                            }
-                            aria-label={`Select ${job.job_title}`}
-                          />
-                        </label>
-                      ) : null}
-                      <button
-                        type="button"
-                        className="job-accordion__trigger"
-                        onClick={() => navigate(`/dashboard/jobs/${job.id}`)}
-                      >
-                        <div>
-                          <strong>{job.job_title}</strong>
-                          <span>{job.company_name}</span>
+                  <article key={job.id} className="team-card job-card">
+                    <button
+                      type="button"
+                      className="team-card__name"
+                      onClick={() => openDashboardPath(`/dashboard/jobs/${job.id}`)}
+                    >
+                      {job.job_title}
+                    </button>
+                    <p className="team-card__email">{job.company_name}</p>
+                    <dl className="team-card__fields">
+                      <div>
+                        <dt>Link</dt>
+                        <dd>
                           {job.job_link ? (
-                            <span className="job-accordion__link">
-                              {job.job_link}
-                            </span>
-                          ) : (
-                            <span className="job-accordion__link is-missing">
-                              Missing job link
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        className="job-accordion__toggle"
-                        aria-expanded={expanded}
-                        aria-label={expanded ? 'Collapse job' : 'Expand job'}
-                        onClick={() =>
-                          setExpandedJobId((current) =>
-                            current === job.id ? null : job.id,
-                          )
-                        }
-                      >
-                        ▾
-                      </button>
-                    </div>
-                    {expanded ? (
-                      <div className="job-accordion__body">
-                        <p>
-                          {[
-                            job.workplace_location,
-                            job.work_setup,
-                            job.salary,
-                            job.required_level,
-                            job.required_experience,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ') || 'No extra details yet.'}
-                        </p>
-                        {job.job_link ? (
-                          <p>
                             <a
+                              className="team-card__link"
                               href={job.job_link}
                               target="_blank"
                               rel="noreferrer"
-                              onClick={(event) => event.stopPropagation()}
+                              title={job.job_link}
                             >
-                              {job.job_link}
+                              {shortenLink(job.job_link)}
                             </a>
-                          </p>
-                        ) : (
-                          <p className="job-accordion__link is-missing">
-                            Missing job link
-                          </p>
-                        )}
+                          ) : (
+                            '—'
+                          )}
+                        </dd>
+                      </div>
+                    </dl>
+                    <div className="job-card__interviews">
+                      <p>Linked interviews</p>
+                      {linked.length === 0 ? (
+                        <span>Not linked to an interview yet.</span>
+                      ) : (
+                        <ul>
+                          {linked.map((interview) => {
+                            const profileLabel =
+                              interview.invited_member?.name || '—';
+                            const callerLabel =
+                              interview.caller?.profile?.name ||
+                              interview.caller?.username ||
+                              '—';
+                            return (
+                              <li key={interview.id}>
+                                <button
+                                  type="button"
+                                  className="job-card__interview-line"
+                                  onClick={() =>
+                                    navigate(
+                                      `/dashboard/schedule?interview=${interview.id}`,
+                                    )
+                                  }
+                                >
+                                  {formatInterviewDate(interview.start_time)}
+                                  {' · '}
+                                  {profileLabel}
+                                  {' · '}
+                                  {callerLabel}
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                    {canEdit ? (
+                      <div className="team-card__actions">
+                        <EditButton onClick={() => openEditJob(job)} />
+                        <DeleteButton onClick={() => setPendingDelete(job)} />
                       </div>
                     ) : null}
                   </article>
                 );
-              })
-            )}
-          </div>
+              })}
+            </div>
+          )}
         </section>
       ) : null}
 
@@ -240,19 +359,27 @@ function JobsPage() {
         <>
           <JobFormModal
             open={jobFormOpen}
-            onClose={() => setJobFormOpen(false)}
-            onSubmit={handleCreateJob}
+            job={editingJob}
+            onClose={() => {
+              setJobFormOpen(false);
+              setEditingJob(null);
+            }}
+            onSubmit={handleSaveJob}
           />
 
           <ConfirmDialog
-            open={confirmOpen}
-            title="Delete jobs"
-            message={deleteMessage}
+            open={Boolean(pendingDelete)}
+            title="Delete job"
+            message={
+              pendingDelete
+                ? `Delete ${pendingDelete.job_title}? Linked interviews will keep no job. This cannot be undone.`
+                : ''
+            }
             confirmLabel="Delete"
             cancelLabel="Cancel"
             busy={busy}
-            onCancel={() => setConfirmOpen(false)}
-            onConfirm={confirmDeleteJobs}
+            onCancel={() => setPendingDelete(null)}
+            onConfirm={confirmDeleteJob}
           />
         </>
       ) : null}

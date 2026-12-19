@@ -9,6 +9,7 @@ const CALLER_SELECT = `
   linkedin_url,
   freelancer_profile_url,
   notes,
+  hourly_rate,
   active,
   created_at,
   updated_at,
@@ -32,6 +33,7 @@ function mapCaller(row) {
     linkedin_url: row.linkedin_url || '',
     freelancer_profile_url: row.freelancer_profile_url || '',
     notes: row.notes || '',
+    hourly_rate: Number(row.hourly_rate) || 0,
     active: row.active !== false,
     username: row.user?.username || row.name || 'Caller',
     user_id: row.user?.user_id || '',
@@ -42,26 +44,31 @@ function mapCaller(row) {
   };
 }
 
+async function selectCallerProfiles({ activeOnly = false, id } = {}) {
+  const selects = [CALLER_SELECT, CALLER_SELECT.replace(/\s*hourly_rate,/, '')];
+  let lastError = null;
+  for (const select of selects) {
+    let query = supabase.from('callers').select(select).order('name', {
+      ascending: true,
+    });
+    if (activeOnly) query = query.eq('active', true);
+    if (id) query = query.eq('id', id).maybeSingle();
+    const { data, error } = await query;
+    if (!error) return data;
+    lastError = error;
+    const message = String(error.message || '').toLowerCase();
+    if (!message.includes('hourly_rate')) throw error;
+  }
+  throw lastError;
+}
+
 export async function fetchCallerProfiles({ activeOnly = false } = {}) {
-  let query = supabase
-    .from('callers')
-    .select(CALLER_SELECT)
-    .order('name', { ascending: true });
-
-  if (activeOnly) query = query.eq('active', true);
-
-  const { data, error } = await query;
-  if (error) throw error;
+  const data = await selectCallerProfiles({ activeOnly });
   return (data || []).map(mapCaller);
 }
 
 export async function fetchCallerById(id) {
-  const { data, error } = await supabase
-    .from('callers')
-    .select(CALLER_SELECT)
-    .eq('id', id)
-    .maybeSingle();
-  if (error) throw error;
+  const data = await selectCallerProfiles({ id });
   return data ? mapCaller(data) : null;
 }
 

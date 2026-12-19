@@ -235,6 +235,28 @@
   overflow: hidden;
 }
 
+.team-row-edit {
+  border: 1px solid #dbe3f0;
+  background: #fff;
+  color: #1d4ed8;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.team-row-edit:hover {
+  background: #eff6ff;
+}
+
+.job-accordion__tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .job-accordion__head {
   display: grid;
   grid-template-columns: auto 1fr auto;
@@ -330,6 +352,229 @@
   color: #475569;
   white-space: pre-wrap;
   line-height: 1.55;
+}
+
+.team-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+  padding: 16px;
+}
+
+.team-cards__empty {
+  padding: 28px 18px;
+  color: #64748b;
+}
+
+.team-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.team-card__name {
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+.team-card__name:hover {
+  color: #2563eb;
+}
+
+.team-card__email {
+  margin: 0;
+  color: #64748b;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.team-card__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 0;
+}
+
+.team-card__fields div {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px;
+}
+
+.team-card__fields dt {
+  color: #94a3b8;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.team-card__fields dd {
+  margin: 0;
+  color: #334155;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.team-card__fields a {
+  color: #2563eb;
+}
+
+.team-card__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.team-card__fields a.team-card__link {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.job-card .team-card__email {
+  margin-top: 2px;
+}
+
+.job-card .team-card__fields {
+  margin-top: 10px;
+}
+
+.job-card .team-card__fields div {
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+
+.job-card .job-card__interviews {
+  margin-top: 10px;
+}
+
+.job-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 14px 16px 0;
+}
+
+.job-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 160px;
+}
+
+.job-filters span {
+  color: #64748b;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+.job-filters input,
+.job-filters select {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font: inherit;
+  background: #fff;
+}
+
+.job-filters__clear {
+  border: none;
+  background: transparent;
+  color: #2563eb;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 8px 0;
+}
+
+.job-card__interviews {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid #eef2f7;
+}
+
+.job-card__interviews p {
+  margin: 0 0 6px;
+  color: #64748b;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+.job-card__interviews span,
+.job-card__interviews li {
+  color: #475569;
+  font-size: var(--fs-sm);
+}
+
+.job-card__interviews ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.job-card__interview-line {
+  display: block;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: #334155;
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.job-card__interview-line:hover {
+  color: #2563eb;
+}
+
+.job-card__interviews strong {
+  color: #0f172a;
+}
+
+.team-card__edit,
+.team-card__delete {
+  border-radius: 8px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  cursor: pointer;
+  background: #fff;
+}
+
+.team-card__edit {
+  border: 1px solid #dbe3ee;
+  color: #334155;
+}
+
+.team-card__delete {
+  border: 1px solid #fecaca;
+  color: #e11d48;
 }
 
 @media (max-width: 700px) {

@@ -75,7 +75,13 @@ function TeamMemberDetailPage() {
         { label: 'Professional title', value: member.professional_title || '—' },
         { label: 'Email', value: member.email },
         { label: 'Phone', value: member.phone_number || '—' },
-        { label: 'Location', value: member.location || '—' },
+        { label: 'City', value: member.city || '—' },
+        { label: 'State', value: member.state || '—' },
+        { label: 'Zipcode', value: member.zipcode || '—' },
+        { label: 'Full address', value: member.address || '—' },
+        { label: 'Date of birth', value: member.date_of_birth || '—' },
+        { label: 'LinkedIn', value: member.linkedin_url || '—' },
+        { label: 'SSN last four', value: member.ssn_last4 || '—' },
       ]
     : [];
 
@@ -88,9 +94,9 @@ function TeamMemberDetailPage() {
             className="team-detail__back"
             onClick={() => navigate('/dashboard/team')}
           >
-            ← Back to team
+            ← Back to profiles
           </button>
-          <h1>Team member resume</h1>
+          <h1>Profile resume</h1>
           <p>Review profile details and uploaded resume.</p>
         </div>
         <UserMenu />
@@ -108,7 +114,7 @@ function TeamMemberDetailPage() {
               </div>
               <div>
                 <h2>{member.name}</h2>
-                <p>{member.professional_title || 'Team member'}</p>
+                <p>{member.professional_title || 'Profile'}</p>
               </div>
             </div>
 
@@ -170,8 +176,8 @@ function TeamMemberDetailPage() {
 
       {!loading && !member && !error ? (
         <div className="team-detail__status">
-          Team member not found.{' '}
-          <Link to="/dashboard/team">Return to Team</Link>
+          Profile not found.{' '}
+          <Link to="/dashboard/team">Return to Profiles</Link>
         </div>
       ) : null}
     </div>

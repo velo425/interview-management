@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import {
   canEditWorkspace,
@@ -18,7 +19,7 @@ import {
   saveCalendarSettings,
 } from '../../lib/calendarSettings';
 import { collectInterviewReminderToasts } from '../../lib/interviewNotifications';
-import { getMemberColor } from '../../lib/callerColors';
+import { buildMemberColorMap, getMemberColor } from '../../lib/callerColors';
 import { getHolidaysForRangeAsync, holidaysOnDay } from '../../lib/holidays';
 import { firstName } from '../../lib/names';
 import {
@@ -70,7 +71,6 @@ function formatRange(weekStart, dateFormat) {
 }
 
 function formatHourLabel(hour, timeFormat) {
-  const date = new Date(Date.UTC(2000, 0, 1, hour, 0));
   if (timeFormat === '24h') {
     return `${String(hour).padStart(2, '0')}:00`;
   }
@@ -82,6 +82,8 @@ function formatHourLabel(hour, timeFormat) {
 
 function SchedulePage() {
   const { profile } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [pendingInterviewId, setPendingInterviewId] = useState('');
   const canEdit = canEditWorkspace(profile?.user_role);
   const isTeamMember = isTeamMemberRole(profile?.user_role);
   const callerScopeId = interviewCallerScopeId(profile);
@@ -254,6 +256,42 @@ function SchedulePage() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    const interviewId = searchParams.get('interview');
+    if (!interviewId || !profile) return undefined;
+    let cancelled = false;
+
+    fetchInterviews({ callerOnlyId: callerScopeId || undefined })
+      .then((rows) => {
+        if (cancelled) return;
+        const match = rows.find((row) => row.id === interviewId);
+        if (!match) return;
+        const start = new Date(match.start_time);
+        setSelectedDate(start);
+        setAnchorDate(start);
+        setView('week');
+        setPendingInterviewId(interviewId);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err.message || 'Failed to open that interview.');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [searchParams, profile, callerScopeId]);
+
+  useEffect(() => {
+    if (!pendingInterviewId) return;
+    const match = interviews.find((row) => row.id === pendingInterviewId);
+    if (!match) return;
+    setSelectedInterview(match);
+    setPendingInterviewId('');
+    setSearchParams({}, { replace: true });
+  }, [pendingInterviewId, interviews, setSearchParams]);
 
   useEffect(() => {
     const runCheck = () => {
@@ -433,7 +471,7 @@ function SchedulePage() {
       map.set(member.id, {
         id: member.id,
         name: firstName(member.name) || member.name || 'Member',
-        color: getMemberColor(member.id),
+        fullName: member.name || '',
       });
     }
     for (const item of interviews) {
@@ -445,11 +483,29 @@ function SchedulePage() {
           firstName(item.invited_member?.name) ||
           item.invited_member?.name ||
           'Member',
-        color: getMemberColor(id),
+        fullName: item.invited_member?.name || '',
       });
     }
-    return [...map.values()];
+    return {
+      members: [...map.values()],
+      colors: buildMemberColorMap(
+        [...map.values()].map((member) => ({
+          id: member.id,
+          name: member.fullName || member.name,
+        })),
+      ),
+    };
   }, [teamMembers, interviews]);
+
+  const memberColors = legendMembers.colors;
+  const legendItems = useMemo(
+    () =>
+      legendMembers.members.map((member) => ({
+        ...member,
+        color: getMemberColor(member.id, memberColors),
+      })),
+    [legendMembers, memberColors],
+  );
 
   function toggleMemberBadge(memberId) {
     setSelectedMemberIds((current) =>
@@ -530,7 +586,7 @@ function SchedulePage() {
           className="schedule__legend"
           aria-label="Filter by team member (multi-select)"
         >
-          {legendMembers.map((member) => {
+          {legendItems.map((member) => {
             const active = selectedMemberIds.includes(member.id);
             return (
               <button
@@ -849,6 +905,7 @@ function SchedulePage() {
                       {dayItems.slice(0, 3).map((item) => {
                         const color = getMemberColor(
                           item.invited_member_id || item.invited_member?.id,
+                          memberColors,
                         );
                         const memberName =
                           firstName(item.invited_member?.name) ||
@@ -992,6 +1049,7 @@ function SchedulePage() {
                             );
                             const color = getMemberColor(
                               item.invited_member_id || item.invited_member?.id,
+                              memberColors,
                             );
                             const memberName =
                               firstName(item.invited_member?.name) ||

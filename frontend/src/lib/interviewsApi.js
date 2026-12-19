@@ -22,6 +22,7 @@ const INTERVIEW_SELECT = `
   company_name,
   meeting_link,
   stage,
+  interview_prompt,
   attendance,
   result,
   video_path,
@@ -182,7 +183,7 @@ export async function fetchTeamMembers() {
   const { data, error } = await supabase
     .from('teammembers')
     .select(
-      'id, name, professional_title, email, phone_number, location, resume_file',
+      'id, name, professional_title, email, phone_number, resume_file',
     )
     .order('name');
 
@@ -191,25 +192,52 @@ export async function fetchTeamMembers() {
 }
 
 export async function fetchJobs() {
-  const { data, error } = await supabase
+  const first = await supabase
     .from('jobs')
-    .select(
-      'id, job_title, company_name, job_link, workplace_location, work_setup, salary, required_level, required_experience',
-    )
+    .select('id, job_title, company_name, job_link, job_description')
     .order('job_title');
 
-  if (error) throw error;
-  return data || [];
+  if (!first.error) {
+    return (first.data || []).map((row) => ({ job_description: '', ...row }));
+  }
+
+  const message = String(first.error.message || '').toLowerCase();
+  if (!message.includes('job_description') || !message.includes('column')) {
+    throw first.error;
+  }
+
+  const fallback = await supabase
+    .from('jobs')
+    .select('id, job_title, company_name, job_link')
+    .order('job_title');
+  if (fallback.error) throw fallback.error;
+  return (fallback.data || []).map((row) => ({ job_description: '', ...row }));
 }
 
-const INTERVIEW_SELECT_WITHOUT_ATTENDANCE = INTERVIEW_SELECT.replace(
-  /^\s*attendance,\s*$/m,
-  '',
-);
+const OPTIONAL_INTERVIEW_COLUMNS = ['interview_prompt', 'attendance'];
 
-function isMissingAttendanceColumn(error) {
+function stripInterviewColumns(select, columns) {
+  return columns.reduce(
+    (next, column) => next.replace(new RegExp(`^\\s*${column},\\s*$`, 'm'), ''),
+    select,
+  );
+}
+
+function missingOptionalColumn(error) {
   const message = String(error?.message || error || '').toLowerCase();
-  return message.includes('attendance') && message.includes('column');
+  if (!message.includes('column')) return null;
+  return (
+    OPTIONAL_INTERVIEW_COLUMNS.find((column) => message.includes(column)) ||
+    null
+  );
+}
+
+function withOptionalDefaults(row) {
+  return {
+    interview_prompt: null,
+    attendance: null,
+    ...row,
+  };
 }
 
 export async function fetchInterviews({ from, to, callerOnlyId } = {}) {
@@ -225,13 +253,20 @@ export async function fetchInterviews({ from, to, callerOnlyId } = {}) {
     return query;
   }
 
-  const first = await run(INTERVIEW_SELECT);
-  if (!first.error) return first.data || [];
-  if (!isMissingAttendanceColumn(first.error)) throw first.error;
+  const omitted = [];
+  let select = INTERVIEW_SELECT;
+  for (let attempt = 0; attempt <= OPTIONAL_INTERVIEW_COLUMNS.length; attempt += 1) {
+    const result = await run(select);
+    if (!result.error) {
+      return (result.data || []).map(withOptionalDefaults);
+    }
+    const column = missingOptionalColumn(result.error);
+    if (!column || omitted.includes(column)) throw result.error;
+    omitted.push(column);
+    select = stripInterviewColumns(INTERVIEW_SELECT, omitted);
+  }
 
-  const fallback = await run(INTERVIEW_SELECT_WITHOUT_ATTENDANCE);
-  if (fallback.error) throw fallback.error;
-  return (fallback.data || []).map((row) => ({ ...row, attendance: null }));
+  throw new Error('Failed to load interviews.');
 }
 
 export async function createInterview(payload) {
@@ -290,30 +325,34 @@ export async function updateInterview(id, payload) {
     }
   }
 
-  const { data, error } = await supabase
-    .from('interviews')
-    .update(payload)
-    .eq('id', id)
-    .select(INTERVIEW_SELECT)
-    .single();
+  const omitted = [];
+  let select = INTERVIEW_SELECT;
+  let body = payload;
+  for (let attempt = 0; attempt <= OPTIONAL_INTERVIEW_COLUMNS.length; attempt += 1) {
+    const { data, error } = await supabase
+      .from('interviews')
+      .update(body)
+      .eq('id', id)
+      .select(select)
+      .single();
 
-  if (!error) return data;
-  if (!isMissingAttendanceColumn(error)) throw error;
-
-  if (Object.prototype.hasOwnProperty.call(payload || {}, 'attendance')) {
-    throw new Error(
-      'Attendance column is missing. Run supabase/add_interview_attendance.sql in Supabase.',
-    );
+    if (!error) return withOptionalDefaults(data);
+    const column = missingOptionalColumn(error);
+    if (!column || omitted.includes(column)) throw error;
+    if (Object.prototype.hasOwnProperty.call(body, column)) {
+      const file =
+        column === 'attendance'
+          ? 'supabase/add_interview_attendance.sql'
+          : 'supabase/add_interview_prompt.sql';
+      throw new Error(
+        `${column} column is missing. Run ${file} in Supabase.`,
+      );
+    }
+    omitted.push(column);
+    select = stripInterviewColumns(INTERVIEW_SELECT, omitted);
   }
 
-  const fallback = await supabase
-    .from('interviews')
-    .update(payload)
-    .eq('id', id)
-    .select(INTERVIEW_SELECT_WITHOUT_ATTENDANCE)
-    .single();
-  if (fallback.error) throw fallback.error;
-  return { ...fallback.data, attendance: null };
+  throw new Error('Failed to update interview.');
 }
 
 export async function deleteInterview(id) {

@@ -1,6 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import UserMenu from '../../components/dashboard/UserMenu';
+import {
+  buildJobFactDisplay,
+  parseJobDescription,
+} from '../../lib/jobDescription';
 import { fetchJobById } from '../../lib/teamApi';
 import './TeamDetailPages.css';
 
@@ -10,7 +14,6 @@ function JobDetailPage() {
   const [job, setJob] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [frameBlocked, setFrameBlocked] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -18,7 +21,6 @@ function JobDetailPage() {
     async function load() {
       setLoading(true);
       setError('');
-      setFrameBlocked(false);
       try {
         const row = await fetchJobById(jobId);
         if (active) setJob(row);
@@ -35,8 +37,17 @@ function JobDetailPage() {
     };
   }, [jobId]);
 
+  const facts = useMemo(
+    () => buildJobFactDisplay(job?.job_description),
+    [job?.job_description],
+  );
+  const blocks = useMemo(
+    () => parseJobDescription(job?.job_description),
+    [job?.job_description],
+  );
+
   return (
-    <div className="team-detail">
+    <div className="team-detail team-detail--job">
       <header className="team-detail__header">
         <div>
           <button
@@ -46,8 +57,6 @@ function JobDetailPage() {
           >
             ← Back to jobs
           </button>
-          <h1>Job details</h1>
-          <p>Key job facts and the original posting page.</p>
         </div>
         <UserMenu />
       </header>
@@ -56,98 +65,93 @@ function JobDetailPage() {
       {loading ? <div className="team-detail__status">Loading...</div> : null}
 
       {!loading && job ? (
-        <div className="team-detail__grid team-detail__grid--job">
-          <section className="team-detail__card team-detail__job-meta">
-            <div className="team-detail__job-head">
-              <h2>{job.job_title}</h2>
-              <p>{job.company_name}</p>
-            </div>
+        <article className="job-detail">
+          <header className="job-detail__head">
+            <h2>{job.job_title}</h2>
+            <p>{job.company_name}</p>
+            {job.job_link ? (
+              <a href={job.job_link} target="_blank" rel="noreferrer">
+                {job.job_link}
+              </a>
+            ) : null}
+          </header>
 
-            <dl className="team-detail__fields team-detail__fields--stack">
-              <div className="team-detail__field">
-                <dt>Company</dt>
-                <dd>{job.company_name}</dd>
-              </div>
-              <div className="team-detail__field">
-                <dt>Workplace location</dt>
-                <dd>{job.workplace_location || '—'}</dd>
-              </div>
-              <div className="team-detail__field">
-                <dt>Work setup</dt>
-                <dd>{job.work_setup || '—'}</dd>
-              </div>
-              <div className="team-detail__field">
-                <dt>Salary</dt>
-                <dd>{job.salary || '—'}</dd>
-              </div>
-              <div className="team-detail__field">
-                <dt>Required level</dt>
-                <dd>{job.required_level || '—'}</dd>
-              </div>
-              <div className="team-detail__field">
-                <dt>Required experience</dt>
-                <dd>{job.required_experience || '—'}</dd>
-              </div>
-              <div className="team-detail__field">
-                <dt>Job link</dt>
-                <dd>
-                  {job.job_link ? (
-                    <a href={job.job_link} target="_blank" rel="noreferrer">
-                      {job.job_link}
-                    </a>
-                  ) : (
-                    '—'
-                  )}
-                </dd>
-              </div>
-              <div className="team-detail__field">
-                <dt>Created</dt>
-                <dd>{formatDate(job.created_at)}</dd>
-              </div>
-            </dl>
-          </section>
-
-          <section className="team-detail__card team-detail__job-preview">
-            <div className="team-detail__job-preview-head">
-              <div>
-                <h2>Job posting</h2>
-                <p>Live page from the job link.</p>
-              </div>
-              {job.job_link ? (
-                <a
-                  className="team-detail__resume-link"
-                  href={job.job_link}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open in new tab
-                </a>
+          {facts.location || facts.chips.length ? (
+            <div className="job-detail__facts">
+              {facts.location ? (
+                <p className="job-detail__location">
+                  <svg
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path
+                      d="M12 21s7-5.4 7-11a7 7 0 1 0-14 0c0 5.6 7 11 7 11Z"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                    />
+                    <circle
+                      cx="12"
+                      cy="10"
+                      r="2.2"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                    />
+                  </svg>
+                  <span>{facts.location}</span>
+                </p>
+              ) : null}
+              {facts.chips.length ? (
+                <div className="job-detail__chips">
+                  {facts.chips.map((chip) => (
+                    <span
+                      key={chip.key}
+                      className={`job-detail__chip job-detail__chip--${chip.key}`}
+                    >
+                      {chip.label}
+                    </span>
+                  ))}
+                </div>
               ) : null}
             </div>
+          ) : null}
 
-            {job.job_link ? (
-              <div className="team-detail__job-frame">
-                {frameBlocked ? (
-                  <div className="team-detail__resume-empty">
-                    This site blocks embedded previews. Use Open in new tab to
-                    view the posting.
-                  </div>
-                ) : (
-                  <iframe
-                    title={`${job.job_title} posting`}
-                    src={job.job_link}
-                    referrerPolicy="no-referrer"
-                    onError={() => setFrameBlocked(true)}
-                  />
-                )}
-              </div>
+          <section className="job-detail__description">
+            <h3>Job description</h3>
+            {blocks.length ? (
+              blocks.map((block, index) => {
+                if (block.type === 'heading') {
+                  return <h4 key={`${block.text}-${index}`}>{block.text}</h4>;
+                }
+                if (block.type === 'list') {
+                  return (
+                    <ul key={`list-${index}`}>
+                      {block.items.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  );
+                }
+                if (block.type === 'skills') {
+                  return (
+                    <div key={`skills-${index}`} className="job-detail__skills">
+                      {block.items.map((item) => (
+                        <span key={item} className="job-detail__skill">
+                          {item}
+                        </span>
+                      ))}
+                    </div>
+                  );
+                }
+                return <p key={`p-${index}`}>{block.text}</p>;
+              })
             ) : (
-              <div className="team-detail__resume-empty">
-                No job link available for this posting.
-              </div>
+              <p className="job-detail__empty">No job description yet.</p>
             )}
           </section>
-        </div>
+        </article>
       ) : null}
 
       {!loading && !job && !error ? (
@@ -157,11 +161,6 @@ function JobDetailPage() {
       ) : null}
     </div>
   );
-}
-
-function formatDate(value) {
-  if (!value) return '—';
-  return new Date(value).toLocaleString();
 }
 
 export default JobDetailPage;

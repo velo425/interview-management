@@ -326,6 +326,19 @@
   background: #fff;
 }
 
+.interview-detail__prompt {
+  min-height: 88px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.interview-detail__prompt-text {
+  display: block;
+  white-space: pre-wrap;
+  font-weight: 500;
+  color: #334155;
+}
+
 .interview-detail__footer {
   margin-top: 6px;
   padding-top: 12px;

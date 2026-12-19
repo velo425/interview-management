@@ -10,22 +10,28 @@ export const NAV_ITEMS = [
     roles: [ROLES.ADMIN, ROLES.CALLER, ROLES.TEAM_MEMBER],
   },
   {
+    id: 'analysis',
+    label: 'Analysis',
+    path: '/dashboard/report',
+    roles: [ROLES.ADMIN],
+  },
+  {
     id: 'report',
     label: 'Report',
-    path: '/dashboard/report',
-    roles: [ROLES.ADMIN, ROLES.CALLER, ROLES.TEAM_MEMBER],
+    path: '/dashboard/requests',
+    roles: [ROLES.ADMIN, ROLES.CALLER],
+  },
+  {
+    id: 'payroll',
+    label: 'Payroll',
+    path: '/dashboard/payroll',
+    roles: [ROLES.ADMIN],
   },
   {
     id: 'team',
-    label: 'Team',
+    label: 'Profile',
     path: '/dashboard/team',
     roles: [ROLES.ADMIN, ROLES.CALLER, ROLES.TEAM_MEMBER],
-  },
-  {
-    id: 'mail',
-    label: 'Mail',
-    path: '/dashboard/mail',
-    roles: [ROLES.ADMIN, ROLES.TEAM_MEMBER],
   },
   {
     id: 'jobs',
@@ -55,4 +61,9 @@ export const NAV_ITEMS = [
 
 export function getNavItemsForRole(role) {
   return NAV_ITEMS.filter((item) => item.roles.includes(role));
+}
+
+export function openDashboardPath(path) {
+  const url = new URL(path, window.location.origin);
+  window.open(url.href, '_blank', 'noopener,noreferrer');
 }

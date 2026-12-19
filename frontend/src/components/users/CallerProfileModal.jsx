@@ -9,6 +9,7 @@ const EMPTY = {
   linkedin_url: '',
   freelancer_profile_url: '',
   notes: '',
+  hourly_rate: '',
 };
 
 function CallerProfileModal({ open, caller, onClose, onSubmit }) {
@@ -26,6 +27,8 @@ function CallerProfileModal({ open, caller, onClose, onSubmit }) {
       linkedin_url: caller?.linkedin_url || '',
       freelancer_profile_url: caller?.freelancer_profile_url || '',
       notes: caller?.notes || '',
+      hourly_rate:
+        caller?.hourly_rate == null ? '' : String(caller.hourly_rate),
     });
     setError('');
     setSubmitting(false);
@@ -55,6 +58,7 @@ function CallerProfileModal({ open, caller, onClose, onSubmit }) {
         linkedin_url: form.linkedin_url.trim(),
         freelancer_profile_url: form.freelancer_profile_url.trim(),
         notes: form.notes.trim(),
+        hourly_rate: form.hourly_rate,
       });
       onClose();
     } catch (err) {
@@ -143,6 +147,17 @@ function CallerProfileModal({ open, caller, onClose, onSubmit }) {
                 updateField('freelancer_profile_url', e.target.value)
               }
               placeholder="https://..."
+            />
+          </label>
+
+          <label>
+            <span>Hourly rate</span>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={form.hourly_rate}
+              onChange={(e) => updateField('hourly_rate', e.target.value)}
             />
           </label>
 

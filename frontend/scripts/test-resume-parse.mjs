@@ -50,6 +50,8 @@ for (const sample of samples) {
   if (!result.email) missing.push('email');
   if (!result.phone_number) missing.push('phone');
   if (!result.location) missing.push('location');
+  if (!result.city) missing.push('city');
+  if (!result.state) missing.push('state');
   if (sample.label !== 'Brian' && !result.professional_title) {
     missing.push('title');
   }

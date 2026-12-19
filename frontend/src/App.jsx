@@ -10,19 +10,23 @@ import { useAuth } from './context/AuthContext';
 import {
   INTERVIEW_DETAIL_ROLES,
   JOBS_ACCESS_ROLES,
-  MAIL_ACCESS_ROLES,
+  ANALYSIS_ACCESS_ROLES,
   REPORT_ACCESS_ROLES,
   ROLE_HOME,
   SCHEDULE_ACCESS_ROLES,
   SETTINGS_ACCESS_ROLES,
   TEAM_ACCESS_ROLES,
   CALLERS_ACCESS_ROLES,
+  PAYROLL_ACCESS_ROLES,
   USERS_ACCESS_ROLES,
+  isCallerRole,
 } from './lib/roles';
 
 const SchedulePage = lazy(() => import('./pages/dashboard/SchedulePage'));
 const ProfilePage = lazy(() => import('./pages/dashboard/ProfilePage'));
 const ReportPage = lazy(() => import('./pages/dashboard/ReportPage'));
+const TimeReportPage = lazy(() => import('./pages/dashboard/TimeReportPage'));
+const PayrollPage = lazy(() => import('./pages/dashboard/PayrollPage'));
 const UsersPage = lazy(() => import('./pages/dashboard/UsersPage'));
 const CallersPage = lazy(() => import('./pages/dashboard/CallersPage'));
 const TeamManagementPage = lazy(
@@ -33,8 +37,6 @@ const TeamMemberDetailPage = lazy(
 );
 const JobsPage = lazy(() => import('./pages/dashboard/JobsPage'));
 const JobDetailPage = lazy(() => import('./pages/dashboard/JobDetailPage'));
-const MailPage = lazy(() => import('./pages/dashboard/MailPage'));
-const MailThreadPage = lazy(() => import('./pages/dashboard/MailThreadPage'));
 const SettingsPage = lazy(() => import('./pages/dashboard/SettingsPage'));
 
 function PageFallback() {
@@ -54,6 +56,20 @@ function DashboardIndexRedirect() {
   const { profile } = useAuth();
   const home = ROLE_HOME[profile?.user_role] || '/dashboard/schedule';
   return <Navigate to={home.replace(/^\/dashboard\/?/, '') || 'schedule'} replace />;
+}
+
+function AnalysisRoute() {
+  const { profile } = useAuth();
+  if (isCallerRole(profile?.user_role)) {
+    return <Navigate to="/dashboard/requests" replace />;
+  }
+  return (
+    <ProtectedRoute roles={ANALYSIS_ACCESS_ROLES}>
+      <Lazy>
+        <ReportPage />
+      </Lazy>
+    </ProtectedRoute>
+  );
 }
 
 function Lazy({ children }) {
@@ -96,12 +112,23 @@ function App() {
                 </Lazy>
               }
             />
+            <Route path="report" element={<AnalysisRoute />} />
             <Route
-              path="report"
+              path="requests"
               element={
                 <ProtectedRoute roles={REPORT_ACCESS_ROLES}>
                   <Lazy>
-                    <ReportPage />
+                    <TimeReportPage />
+                  </Lazy>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="payroll"
+              element={
+                <ProtectedRoute roles={PAYROLL_ACCESS_ROLES}>
+                  <Lazy>
+                    <PayrollPage />
                   </Lazy>
                 </ProtectedRoute>
               }
@@ -122,26 +149,6 @@ function App() {
                 <ProtectedRoute roles={INTERVIEW_DETAIL_ROLES}>
                   <Lazy>
                     <TeamMemberDetailPage />
-                  </Lazy>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="mail"
-              element={
-                <ProtectedRoute roles={MAIL_ACCESS_ROLES}>
-                  <Lazy>
-                    <MailPage />
-                  </Lazy>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="mail/t/:threadId"
-              element={
-                <ProtectedRoute roles={MAIL_ACCESS_ROLES}>
-                  <Lazy>
-                    <MailThreadPage />
                   </Lazy>
                 </ProtectedRoute>
               }

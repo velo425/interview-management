@@ -20,7 +20,10 @@ create table if not exists public.teammembers (
   professional_title text not null default '',
   email text not null unique,
   phone_number text not null default '',
-  location text not null default '',
+  city text not null default '',
+  state text not null default '',
+  zipcode text not null default '',
+  address text not null default '',
   resume_file text not null default '',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -122,11 +125,11 @@ select * from (values
 where not exists (select 1 from public.jobs limit 1);
 
 insert into public.teammembers (
-  name, professional_title, email, phone_number, location, resume_file
+  name, professional_title, email, phone_number, city, state, resume_file
 )
 select * from (values
-  ('Alex Rivera', 'Senior Engineer', 'alex.rivera@calid.dev', '+1-555-0101', 'New York, USA', ''),
-  ('Sarah Lin', 'Hiring Manager', 'sarah.lin@calid.dev', '+1-555-0102', 'Manila, PH', ''),
-  ('Jordan Lee', 'Staff Engineer', 'jordan.lee@calid.dev', '+1-555-0103', 'Toronto, CA', '')
-) as v(name, professional_title, email, phone_number, location, resume_file)
+  ('Alex Rivera', 'Senior Engineer', 'alex.rivera@calid.dev', '+1-555-0101', 'New York', 'NY', ''),
+  ('Sarah Lin', 'Hiring Manager', 'sarah.lin@calid.dev', '+1-555-0102', 'Manila', '', ''),
+  ('Jordan Lee', 'Staff Engineer', 'jordan.lee@calid.dev', '+1-555-0103', 'Toronto', 'ON', '')
+) as v(name, professional_title, email, phone_number, city, state, resume_file)
 where not exists (select 1 from public.teammembers limit 1);

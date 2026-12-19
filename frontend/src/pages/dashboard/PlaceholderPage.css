@@ -17,8 +17,9 @@
 }
 
 .placeholder-page__header p {
-  margin-top: 6px;
+  margin-top: 4px;
   color: #64748b;
+  font-size: var(--fs-base);
 }
 
 .placeholder-page__panel {

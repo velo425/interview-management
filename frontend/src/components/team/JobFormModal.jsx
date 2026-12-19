@@ -1,72 +1,39 @@
 import { useEffect, useState } from 'react';
-import { scrapeJobLink } from '../../lib/jobScrapeApi';
 import './TeamModals.css';
 
 const EMPTY = {
   job_link: '',
   job_title: '',
   company_name: '',
-  workplace_location: '',
-  work_setup: '',
-  salary: '',
-  required_level: '',
-  required_experience: '',
+  job_description: '',
 };
 
-function JobFormModal({ open, onClose, onSubmit }) {
+function jobToForm(job) {
+  return {
+    job_link: job?.job_link || '',
+    job_title: job?.job_title || '',
+    company_name: job?.company_name || '',
+    job_description: job?.job_description || '',
+  };
+}
+
+function JobFormModal({ open, job = null, onClose, onSubmit }) {
+  const isEdit = Boolean(job?.id);
   const [form, setForm] = useState(EMPTY);
   const [submitting, setSubmitting] = useState(false);
-  const [scraping, setScraping] = useState(false);
   const [error, setError] = useState('');
-  const [importNote, setImportNote] = useState('');
 
   useEffect(() => {
     if (!open) return;
-    setForm(EMPTY);
+    setForm(job ? jobToForm(job) : EMPTY);
     setError('');
-    setImportNote('');
     setSubmitting(false);
-    setScraping(false);
-  }, [open]);
+  }, [open, job]);
 
   if (!open) return null;
 
   function updateField(key, value) {
     setForm((current) => ({ ...current, [key]: value }));
-  }
-
-  async function handleImportFromLink() {
-    setError('');
-    setImportNote('');
-
-    if (!form.job_link.trim()) {
-      setError('Paste a job link first.');
-      return;
-    }
-
-    setScraping(true);
-    try {
-      const data = await scrapeJobLink(form.job_link.trim());
-      setForm((current) => ({
-        ...current,
-        job_link: data.job_link || current.job_link.trim(),
-        job_title: data.job_title || current.job_title,
-        company_name: data.company_name || current.company_name,
-        workplace_location: data.workplace_location || current.workplace_location,
-        work_setup: data.work_setup || current.work_setup,
-        salary: data.salary || current.salary,
-        required_level: data.required_level || current.required_level,
-        required_experience:
-          data.required_experience || current.required_experience,
-      }));
-      setImportNote(
-        'Imported title, company, location, setup, salary, level, and experience. Review before saving.',
-      );
-    } catch (err) {
-      setError(err.message || 'Could not import from that job link.');
-    } finally {
-      setScraping(false);
-    }
   }
 
   async function handleSubmit(event) {
@@ -100,11 +67,7 @@ function JobFormModal({ open, onClose, onSubmit }) {
         job_link: form.job_link.trim(),
         job_title: form.job_title.trim(),
         company_name: form.company_name.trim(),
-        workplace_location: form.workplace_location.trim(),
-        work_setup: form.work_setup.trim(),
-        salary: form.salary.trim(),
-        required_level: form.required_level.trim(),
-        required_experience: form.required_experience.trim(),
+        job_description: form.job_description.trim(),
       });
       onClose();
     } catch (err) {
@@ -114,10 +77,8 @@ function JobFormModal({ open, onClose, onSubmit }) {
     }
   }
 
-  const busy = submitting || scraping;
-
   return (
-    <div className="team-modal-backdrop" onClick={busy ? undefined : onClose}>
+    <div className="team-modal-backdrop" onClick={submitting ? undefined : onClose}>
       <div
         className="team-modal team-modal--wide"
         role="dialog"
@@ -125,40 +86,27 @@ function JobFormModal({ open, onClose, onSubmit }) {
         aria-labelledby="job-form-title"
         onClick={(event) => event.stopPropagation()}
       >
-        <h2 id="job-form-title">Add job</h2>
+        <h2 id="job-form-title">{isEdit ? 'Edit job' : 'Add job'}</h2>
         <p className="team-modal__hint">
-          Add a job manually, or paste a posting link and import key details.
+          {isEdit
+            ? 'Update this job and its description.'
+            : 'Add a job and paste the job description.'}
         </p>
 
         <form className="team-form" onSubmit={handleSubmit}>
           {error ? <div className="team-error">{error}</div> : null}
-          {importNote ? <div className="team-success">{importNote}</div> : null}
 
           <div className="team-form__grid">
             <label className="team-field team-field--full">
               <span>Job link *</span>
-              <div className="team-field__row">
-                <input
-                  type="url"
-                  value={form.job_link}
-                  onChange={(e) => updateField('job_link', e.target.value)}
-                  placeholder="https://..."
-                  required
-                  disabled={busy}
-                />
-                <button
-                  type="button"
-                  className="team-btn-secondary"
-                  onClick={handleImportFromLink}
-                  disabled={busy || !form.job_link.trim()}
-                >
-                  {scraping ? 'Importing...' : 'Import'}
-                </button>
-              </div>
-              <small>
-                Imports job title, company, workplace location, work setup,
-                salary, required level, and required experience only.
-              </small>
+              <input
+                type="url"
+                value={form.job_link}
+                onChange={(e) => updateField('job_link', e.target.value)}
+                placeholder="https://..."
+                required
+                disabled={submitting}
+              />
             </label>
 
             <label className="team-field">
@@ -167,7 +115,7 @@ function JobFormModal({ open, onClose, onSubmit }) {
                 value={form.job_title}
                 onChange={(e) => updateField('job_title', e.target.value)}
                 required
-                disabled={busy}
+                disabled={submitting}
               />
             </label>
             <label className="team-field">
@@ -176,54 +124,18 @@ function JobFormModal({ open, onClose, onSubmit }) {
                 value={form.company_name}
                 onChange={(e) => updateField('company_name', e.target.value)}
                 required
-                disabled={busy}
+                disabled={submitting}
               />
             </label>
-            <label className="team-field">
-              <span>Workplace location</span>
-              <input
-                value={form.workplace_location}
-                onChange={(e) => updateField('workplace_location', e.target.value)}
-                placeholder="City, State"
-                disabled={busy}
-              />
-            </label>
-            <label className="team-field">
-              <span>Work setup</span>
-              <input
-                value={form.work_setup}
-                onChange={(e) => updateField('work_setup', e.target.value)}
-                placeholder="Onsite, Hybrid, or Remote"
-                disabled={busy}
-              />
-            </label>
-            <label className="team-field">
-              <span>Salary</span>
-              <input
-                value={form.salary}
-                onChange={(e) => updateField('salary', e.target.value)}
-                placeholder="$140K/yr - $170K/yr"
-                disabled={busy}
-              />
-            </label>
-            <label className="team-field">
-              <span>Required level</span>
-              <input
-                value={form.required_level}
-                onChange={(e) => updateField('required_level', e.target.value)}
-                placeholder="Senior Level"
-                disabled={busy}
-              />
-            </label>
-            <label className="team-field">
-              <span>Required experience</span>
-              <input
-                value={form.required_experience}
-                onChange={(e) =>
-                  updateField('required_experience', e.target.value)
-                }
-                placeholder="8+ years"
-                disabled={busy}
+
+            <label className="team-field team-field--full">
+              <span>Job description</span>
+              <textarea
+                className="team-field__description"
+                value={form.job_description}
+                onChange={(e) => updateField('job_description', e.target.value)}
+                placeholder="Paste the job description"
+                disabled={submitting}
               />
             </label>
           </div>
@@ -233,12 +145,12 @@ function JobFormModal({ open, onClose, onSubmit }) {
               type="button"
               className="team-btn-ghost"
               onClick={onClose}
-              disabled={busy}
+              disabled={submitting}
             >
               Cancel
             </button>
-            <button type="submit" className="team-btn-primary" disabled={busy}>
-              {submitting ? 'Saving...' : 'Add job'}
+            <button type="submit" className="team-btn-primary" disabled={submitting}>
+              {submitting ? 'Saving...' : isEdit ? 'Save changes' : 'Add job'}
             </button>
           </div>
         </form>

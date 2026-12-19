@@ -1,38 +1,30 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import UserMenu from '../../components/dashboard/UserMenu';
+import { DeleteButton, EditButton } from '../../components/ui/ActionButtons';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import { useAuth } from '../../context/AuthContext';
-import { CALLER_PRACTICE_LINKS } from '../../lib/callerPracticeLinks';
 import {
-  fetchCallerInterviewStats,
   fetchCallerProfiles,
-  formatInterviewDuration,
   formatJoinedAt,
-  getCallerStatsRange,
+  updateCallerProfile,
 } from '../../lib/callersApi';
+import { updateCallerRate } from '../../lib/payrollApi';
 import { canEditWorkspace, isCallerRole } from '../../lib/roles';
 import { deleteUserAccount } from '../../lib/usersApi';
 import './CallersPage.css';
 
-const TIME_FILTERS = [
-  { id: 'week', label: 'This week' },
-  { id: 'month', label: 'This month' },
-  { id: 'all', label: 'All time' },
-];
-
 function CallersPage() {
   const { profile } = useAuth();
-  const canDelete = canEditWorkspace(profile?.user_role);
+  const canEdit = canEditWorkspace(profile?.user_role);
   const showDirectory = !isCallerRole(profile?.user_role);
 
   const [callers, setCallers] = useState([]);
-  const [statsByCaller, setStatsByCaller] = useState(() => new Map());
-  const [timeFilter, setTimeFilter] = useState('week');
-  const [selectedIds, setSelectedIds] = useState([]);
   const [loading, setLoading] = useState(showDirectory);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [editingId, setEditingId] = useState('');
+  const [draft, setDraft] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   const loadData = useCallback(async () => {
     if (!showDirectory) {
@@ -42,76 +34,86 @@ function CallersPage() {
     setLoading(true);
     setError('');
     try {
-      const range = getCallerStatsRange(timeFilter);
-      const [rows, stats] = await Promise.all([
-        fetchCallerProfiles({ activeOnly: true }),
-        fetchCallerInterviewStats(range),
-      ]);
+      const rows = await fetchCallerProfiles({ activeOnly: true });
       setCallers(rows.filter((row) => row.status === 'allowed' || !row.status));
-      setStatsByCaller(stats);
-      setSelectedIds([]);
     } catch (err) {
       setError(err.message || 'Failed to load callers.');
     } finally {
       setLoading(false);
     }
-  }, [showDirectory, timeFilter]);
+  }, [showDirectory]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const allSelected = useMemo(
-    () => callers.length > 0 && selectedIds.length === callers.length,
-    [callers, selectedIds],
-  );
-
-  const deleteMessage = useMemo(() => {
-    const count = selectedIds.length;
-    return `Delete ${count} caller${count === 1 ? '' : 's'}? This removes their login and cannot be undone.`;
-  }, [selectedIds.length]);
-
-  function toggleCaller(id) {
-    if (!canDelete) return;
-    setSelectedIds((current) =>
-      current.includes(id)
-        ? current.filter((item) => item !== id)
-        : [...current, id],
-    );
+  function startEdit(caller) {
+    setEditingId(caller.id);
+    setDraft({
+      name: caller.name || '',
+      location: caller.location || '',
+      email: caller.email || '',
+      whatsapp_number: caller.whatsapp_number || '',
+      hourly_rate: String(caller.hourly_rate ?? 0),
+    });
+    setError('');
   }
 
-  function toggleAll() {
-    if (!canDelete) return;
-    setSelectedIds(allSelected ? [] : callers.map((caller) => caller.id));
+  function cancelEdit() {
+    setEditingId('');
+    setDraft(null);
   }
 
-  async function confirmDelete() {
-    if (!canDelete || !selectedIds.length) return;
+  async function saveEdit() {
+    if (!editingId || !draft) return;
+    if (!draft.name.trim()) {
+      setError('Caller name is required.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
-      for (const id of selectedIds) {
-        if (id === profile?.id) {
-          throw new Error('You cannot delete your own account.');
-        }
-        await deleteUserAccount(id);
+      await updateCallerProfile(editingId, {
+        name: draft.name.trim(),
+        location: draft.location.trim(),
+        email: draft.email.trim(),
+        whatsapp_number: draft.whatsapp_number.trim(),
+      });
+      await updateCallerRate(editingId, draft.hourly_rate);
+      cancelEdit();
+      await loadData();
+    } catch (err) {
+      setError(err.message || 'Failed to save the caller.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!canEdit || !deleteTarget) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (deleteTarget.id === profile?.id) {
+        throw new Error('You cannot delete your own account.');
       }
-      setConfirmOpen(false);
+      await deleteUserAccount(deleteTarget.id);
+      setDeleteTarget(null);
       await loadData();
     } catch (err) {
       setError(
         err.message?.includes('foreign key') ||
           err.message?.includes('violates')
           ? 'Cannot delete a caller who is still linked to interviews.'
-          : err.message || 'Failed to delete callers.',
+          : err.message || 'Failed to delete the caller.',
       );
-      setConfirmOpen(false);
+      setDeleteTarget(null);
     } finally {
       setBusy(false);
     }
   }
 
-  const tableColSpan = canDelete ? 8 : 7;
+  const tableColSpan = canEdit ? 7 : 6;
 
   return (
     <div className="callers-page">
@@ -119,45 +121,15 @@ function CallersPage() {
         <div>
           <h1>Callers</h1>
           <p>
-            Practice links for interview skills and English pronunciation
-            {showDirectory ? ', plus the caller directory.' : '.'}
+            {showDirectory
+              ? 'Caller directory and hourly rates.'
+              : 'Caller accounts are managed by an admin.'}
           </p>
         </div>
         <UserMenu />
       </header>
 
       {error ? <div className="callers-page__error">{error}</div> : null}
-
-      <section className="callers-links" aria-label="Practice links">
-        {CALLER_PRACTICE_LINKS.map((panel) => (
-          <article key={panel.id} className="callers-link-panel">
-            <div className="callers-link-panel__head">
-              <span className="callers-link-panel__badge" aria-hidden="true">
-                {panel.id === 'ai-interview' ? <AiIcon /> : <MicIcon />}
-              </span>
-              <div>
-                <h2>{panel.title}</h2>
-                <p>{panel.description}</p>
-              </div>
-            </div>
-            <ul className="callers-link-panel__list">
-              {panel.links.map((link) => (
-                <li key={link.url}>
-                  <a href={link.url} target="_blank" rel="noreferrer">
-                    <span className="callers-link-panel__row-icon" aria-hidden="true">
-                      <LinkIcon />
-                    </span>
-                    <span className="callers-link-panel__row-text">
-                      <span className="callers-link-panel__label">{link.label}</span>
-                      <span className="callers-link-panel__href">{link.url}</span>
-                    </span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </article>
-        ))}
-      </section>
 
       {showDirectory ? (
         <>
@@ -169,68 +141,27 @@ function CallersPage() {
                 <div>
                   <h2>Caller directory</h2>
                   <p>
-                    {canDelete
-                      ? 'View and remove caller accounts.'
+                    {canEdit
+                      ? 'View, edit, and remove caller accounts.'
                       : 'View-only caller contact list.'}
                   </p>
                 </div>
-                <div className="callers-panel__toolbar-right">
-                  <div
-                    className="callers-filter"
-                    role="group"
-                    aria-label="Interview time range"
-                  >
-                    {TIME_FILTERS.map((filter) => (
-                      <button
-                        key={filter.id}
-                        type="button"
-                        className={`callers-filter__btn${
-                          timeFilter === filter.id ? ' is-active' : ''
-                        }`}
-                        onClick={() => setTimeFilter(filter.id)}
-                      >
-                        {filter.label}
-                      </button>
-                    ))}
-                  </div>
-                  {canDelete ? (
-                    <div className="callers-panel__actions">
-                      <button
-                        type="button"
-                        className="callers-btn-danger"
-                        disabled={!selectedIds.length || busy}
-                        onClick={() => setConfirmOpen(true)}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  ) : (
-                    <p className="callers-panel__readonly">View only</p>
-                  )}
-                </div>
+                {!canEdit ? (
+                  <p className="callers-panel__readonly">View only</p>
+                ) : null}
               </div>
 
               <div className="callers-table-wrap">
                 <table className="callers-table">
                   <thead>
                     <tr>
-                      {canDelete ? (
-                        <th className="callers-table__check">
-                          <input
-                            type="checkbox"
-                            checked={allSelected}
-                            onChange={toggleAll}
-                            aria-label="Select all callers"
-                          />
-                        </th>
-                      ) : null}
                       <th>Name</th>
                       <th>Location</th>
                       <th>Email</th>
                       <th>WhatsApp</th>
                       <th>Joined at</th>
-                      <th>Interviews</th>
-                      <th>Total time</th>
+                      <th>Rate</th>
+                      {canEdit ? <th>Actions</th> : null}
                     </tr>
                   </thead>
                   <tbody>
@@ -240,30 +171,55 @@ function CallersPage() {
                       </tr>
                     ) : (
                       callers.map((caller) => {
-                        const selected = selectedIds.includes(caller.id);
-                        const stats = statsByCaller.get(caller.id) || {
-                          interviewCount: 0,
-                          totalMs: 0,
-                        };
+                        const editing = editingId === caller.id && draft;
                         return (
-                          <tr
-                            key={caller.id}
-                            className={selected ? 'is-selected' : undefined}
-                          >
-                            {canDelete ? (
-                              <td className="callers-table__check">
-                                <input
-                                  type="checkbox"
-                                  checked={selected}
-                                  onChange={() => toggleCaller(caller.id)}
-                                  aria-label={`Select ${caller.name}`}
-                                />
-                              </td>
-                            ) : null}
-                            <td>{caller.name || '—'}</td>
-                            <td>{caller.location || '—'}</td>
+                          <tr key={caller.id}>
                             <td>
-                              {caller.email ? (
+                              {editing ? (
+                                <input
+                                  className="callers-inline-input"
+                                  value={draft.name}
+                                  onChange={(e) =>
+                                    setDraft((current) => ({
+                                      ...current,
+                                      name: e.target.value,
+                                    }))
+                                  }
+                                />
+                              ) : (
+                                caller.name || '—'
+                              )}
+                            </td>
+                            <td>
+                              {editing ? (
+                                <input
+                                  className="callers-inline-input"
+                                  value={draft.location}
+                                  onChange={(e) =>
+                                    setDraft((current) => ({
+                                      ...current,
+                                      location: e.target.value,
+                                    }))
+                                  }
+                                />
+                              ) : (
+                                caller.location || '—'
+                              )}
+                            </td>
+                            <td>
+                              {editing ? (
+                                <input
+                                  className="callers-inline-input"
+                                  type="email"
+                                  value={draft.email}
+                                  onChange={(e) =>
+                                    setDraft((current) => ({
+                                      ...current,
+                                      email: e.target.value,
+                                    }))
+                                  }
+                                />
+                              ) : caller.email ? (
                                 <a href={`mailto:${caller.email}`}>
                                   {caller.email}
                                 </a>
@@ -271,10 +227,83 @@ function CallersPage() {
                                 '—'
                               )}
                             </td>
-                            <td>{caller.whatsapp_number || '—'}</td>
+                            <td>
+                              {editing ? (
+                                <input
+                                  className="callers-inline-input"
+                                  value={draft.whatsapp_number}
+                                  onChange={(e) =>
+                                    setDraft((current) => ({
+                                      ...current,
+                                      whatsapp_number: e.target.value,
+                                    }))
+                                  }
+                                />
+                              ) : (
+                                caller.whatsapp_number || '—'
+                              )}
+                            </td>
                             <td>{formatJoinedAt(caller.created_at)}</td>
-                            <td>{stats.interviewCount}</td>
-                            <td>{formatInterviewDuration(stats.totalMs)}</td>
+                            <td>
+                              {editing ? (
+                                <input
+                                  className="callers-inline-input callers-inline-input--rate"
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  value={draft.hourly_rate}
+                                  onChange={(e) =>
+                                    setDraft((current) => ({
+                                      ...current,
+                                      hourly_rate: e.target.value,
+                                    }))
+                                  }
+                                />
+                              ) : (
+                                <>
+                                  {Number(caller.hourly_rate || 0).toLocaleString(
+                                    'en-US',
+                                    { style: 'currency', currency: 'USD' },
+                                  )}
+                                  /hr
+                                </>
+                              )}
+                            </td>
+                            {canEdit ? (
+                              <td>
+                                <div className="callers-row-actions">
+                                  {editing ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        className="callers-save"
+                                        disabled={busy}
+                                        onClick={saveEdit}
+                                      >
+                                        Save
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="callers-cancel"
+                                        disabled={busy}
+                                        onClick={cancelEdit}
+                                      >
+                                        Cancel
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <EditButton
+                                      disabled={busy || Boolean(editingId)}
+                                      onClick={() => startEdit(caller)}
+                                    />
+                                  )}
+                                  <DeleteButton
+                                    disabled={busy}
+                                    onClick={() => setDeleteTarget(caller)}
+                                  />
+                                </div>
+                              </td>
+                            ) : null}
                           </tr>
                         );
                       })
@@ -288,56 +317,21 @@ function CallersPage() {
       ) : null}
 
       <ConfirmDialog
-        open={confirmOpen}
-        title="Delete callers"
-        message={deleteMessage}
+        open={Boolean(deleteTarget)}
+        title="Delete caller"
+        message={
+          deleteTarget
+            ? `Delete ${deleteTarget.name || 'this caller'}? This removes their login and cannot be undone.`
+            : ''
+        }
         confirmLabel={busy ? 'Deleting…' : 'Delete'}
         busy={busy}
         onConfirm={confirmDelete}
         onCancel={() => {
-          if (!busy) setConfirmOpen(false);
+          if (!busy) setDeleteTarget(null);
         }}
       />
     </div>
-  );
-}
-
-function AiIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect x="4" y="5" width="16" height="12" rx="2" stroke="currentColor" strokeWidth="1.7" />
-      <path d="M8 17v2M16 17v2M9 21h6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-      <circle cx="9.5" cy="11" r="1.2" fill="currentColor" />
-      <circle cx="14.5" cy="11" r="1.2" fill="currentColor" />
-    </svg>
-  );
-}
-
-function MicIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" strokeWidth="1.7" />
-      <path d="M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function LinkIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M10 14a4 4 0 0 1 0-5.7l1.4-1.4a4 4 0 0 1 5.7 5.7L16 14"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-      />
-      <path
-        d="M14 10a4 4 0 0 1 0 5.7l-1.4 1.4a4 4 0 1 1-5.7-5.7L8 10"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-      />
-    </svg>
   );
 }
 

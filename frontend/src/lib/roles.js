@@ -38,11 +38,8 @@ export const SCHEDULE_ACCESS_ROLES = [
   ROLES.CALLER,
   ROLES.TEAM_MEMBER,
 ];
-export const REPORT_ACCESS_ROLES = [
-  ROLES.ADMIN,
-  ROLES.CALLER,
-  ROLES.TEAM_MEMBER,
-];
+export const ANALYSIS_ACCESS_ROLES = [ROLES.ADMIN];
+export const REPORT_ACCESS_ROLES = [ROLES.ADMIN, ROLES.CALLER];
 export const TEAM_ACCESS_ROLES = [
   ROLES.ADMIN,
   ROLES.CALLER,
@@ -53,10 +50,8 @@ export const JOBS_ACCESS_ROLES = [
   ROLES.CALLER,
   ROLES.TEAM_MEMBER,
 ];
-/** Settings Gmail status: admins manage; team members view-only. */
+/** Settings Google account status: admins manage; team members view-only. */
 export const SETTINGS_ACCESS_ROLES = [ROLES.ADMIN, ROLES.TEAM_MEMBER];
-/** Mail: admins manage; team members read-only (same mailbox data as admin). */
-export const MAIL_ACCESS_ROLES = [ROLES.ADMIN, ROLES.TEAM_MEMBER];
 export const USERS_ACCESS_ROLES = [ROLES.ADMIN];
 /** Practice links for all roles; caller directory for admin + team member. */
 export const CALLERS_ACCESS_ROLES = [
@@ -64,6 +59,7 @@ export const CALLERS_ACCESS_ROLES = [
   ROLES.CALLER,
   ROLES.TEAM_MEMBER,
 ];
+export const PAYROLL_ACCESS_ROLES = [ROLES.ADMIN];
 
 /** @deprecated use SCHEDULE_ACCESS_ROLES / REPORT_ACCESS_ROLES */
 export const INTERVIEW_ACCESS_ROLES = SCHEDULE_ACCESS_ROLES;
@@ -114,18 +110,13 @@ export function interviewCallerScopeId(profile) {
   return null;
 }
 
-/** Admin-only Mail mutations: connect, sync, disconnect, star, trash, link. */
-export function canManageMail(userRole) {
+/** Admins connect and disconnect Google accounts used for calendar sync. */
+export function canManageGoogleAccounts(userRole) {
   return userRole === ROLES.ADMIN;
 }
 
-export function canDeleteMail(userRole) {
-  return userRole === ROLES.ADMIN;
-}
-
-/** Admins and team members may read the shared mailbox. */
-export function canReadMail(userRole) {
-  return MAIL_ACCESS_ROLES.includes(userRole);
+export function canViewGoogleAccounts(userRole) {
+  return SETTINGS_ACCESS_ROLES.includes(userRole);
 }
 
 export function formatRoleLabel(role) {

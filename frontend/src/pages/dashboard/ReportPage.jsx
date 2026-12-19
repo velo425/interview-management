@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import UserMenu from '../../components/dashboard/UserMenu';
+import { DeleteButton, EditButton } from '../../components/ui/ActionButtons';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -27,7 +38,11 @@ import {
   updateInterview,
   uploadInterviewVideo,
 } from '../../lib/interviewsApi';
-import { getMemberColor } from '../../lib/callerColors';
+import {
+  buildMemberColorMap,
+  getCallerColor,
+  getMemberColor,
+} from '../../lib/callerColors';
 import {
   canEditWorkspace,
   interviewCallerScopeId,
@@ -37,6 +52,161 @@ import {
 import './ReportPage.css';
 
 const VIDEO_ACCEPT = 'video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov';
+
+function DonutChart({ slices, activeId, onHover }) {
+  const total = slices.reduce((sum, slice) => sum + slice.value, 0);
+  const radius = 78;
+  const circumference = 2 * Math.PI * radius;
+  const activeSlice = slices.find((slice) => slice.id === activeId);
+  let offset = 0;
+
+  return (
+    <svg
+      className="report-donut"
+      viewBox="0 0 220 220"
+      role="img"
+      aria-label="Interviews by profile"
+    >
+      <circle
+        cx="110"
+        cy="110"
+        r={radius}
+        fill="none"
+        stroke="#e2e8f0"
+        strokeWidth="22"
+      />
+      {slices.map((slice) => {
+        const length = total ? (slice.value / total) * circumference : 0;
+        const isActive = !activeId || slice.id === activeId;
+        const circle = (
+          <circle
+            key={slice.id}
+            className={`report-donut__slice${slice.id === activeId ? ' is-active' : ''}`}
+            cx="110"
+            cy="110"
+            r={radius}
+            fill="none"
+            stroke={slice.color}
+            strokeWidth={slice.id === activeId ? 30 : 22}
+            strokeDasharray={`${length} ${circumference - length}`}
+            strokeDashoffset={-offset}
+            transform="rotate(-90 110 110)"
+            opacity={isActive ? 1 : 0.28}
+            onMouseEnter={() => onHover?.(slice.id)}
+            onMouseLeave={() => onHover?.('')}
+          />
+        );
+        offset += length;
+        return circle;
+      })}
+      <text x="110" y="104" textAnchor="middle" className="report-donut__total">
+        {activeSlice ? activeSlice.value : total}
+      </text>
+      <text x="110" y="128" textAnchor="middle" className="report-donut__label">
+        {activeSlice
+          ? activeSlice.name.length > 18
+            ? `${activeSlice.name.slice(0, 16)}…`
+            : activeSlice.name
+          : 'interviews'}
+      </text>
+    </svg>
+  );
+}
+
+function ProfileDonut({ stats, memberColors }) {
+  const [activeId, setActiveId] = useState('');
+  const slices = stats.map((profileStat) => ({
+    id: profileStat.id,
+    name: profileStat.name,
+    value: profileStat.count,
+    color: getMemberColor(profileStat.id, memberColors).soft,
+  }));
+
+  return (
+    <div className="report-profile-chart">
+      <DonutChart slices={slices} activeId={activeId} onHover={setActiveId} />
+      <ul>
+        {stats.map((profileStat) => {
+          const color = getMemberColor(profileStat.id, memberColors);
+          return (
+            <li
+              key={profileStat.id}
+              className={activeId === profileStat.id ? 'is-active' : ''}
+              onMouseEnter={() => setActiveId(profileStat.id)}
+              onMouseLeave={() => setActiveId('')}
+            >
+              <span style={{ background: color.soft }} />
+              <strong>{profileStat.name}</strong>
+              <b>{profileStat.count}</b>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function sameInterviewProcess(current, other) {
+  const currentMember = current.invited_member_id || current.invited_member?.id;
+  const otherMember = other.invited_member_id || other.invited_member?.id;
+  if (currentMember && otherMember && currentMember !== otherMember) return false;
+  if (current.job_id && other.job_id && current.job_id !== other.job_id) {
+    return false;
+  }
+  return Boolean(
+    (currentMember && otherMember) || (current.job_id && other.job_id),
+  );
+}
+
+function callerRates(items, interviews) {
+  const concluded = items.filter((item) => interviewHasConcluded(item));
+  const marked = concluded.filter(
+    (item) => item.attendance === 'join' || item.attendance === 'miss',
+  );
+  const joined = marked.filter((item) => item.attendance === 'join').length;
+  const completed = concluded.filter((item) => {
+    const stage = item.stage || '';
+    if (stage === 'Onboarding' || stage === 'Final Decision and Job Offer') {
+      return true;
+    }
+    return interviews.some(
+      (other) =>
+        other.id !== item.id &&
+        (other.stage === 'Onboarding' ||
+          other.stage === 'Final Decision and Job Offer') &&
+        sameInterviewProcess(item, other),
+    );
+  }).length;
+  const nextRound = concluded.filter((item) => {
+    const index = INTERVIEW_STAGES.indexOf(item.stage || DEFAULT_INTERVIEW_STAGE);
+    const next =
+      index >= 0 && index < INTERVIEW_STAGES.length - 1
+        ? INTERVIEW_STAGES[index + 1]
+        : '';
+    if (!next) return false;
+    return interviews.some(
+      (other) =>
+        other.id !== item.id &&
+        other.stage === next &&
+        sameInterviewProcess(item, other),
+    );
+  }).length;
+  const rounds = concluded.length;
+  return {
+    attendance: marked.length ? Math.round((joined / marked.length) * 100) : 0,
+    nextRound: rounds ? Math.round((nextRound / rounds) * 100) : 0,
+    completion: rounds ? Math.round((completed / rounds) * 100) : 0,
+  };
+}
+
+function interviewDateKey(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
 function ReportPage() {
   const { profile } = useAuth();
@@ -57,7 +227,14 @@ function ReportPage() {
   const [callerFilter, setCallerFilter] = useState('all');
   const [memberFilter, setMemberFilter] = useState('all');
   const [stageFilter, setStageFilter] = useState('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [search, setSearch] = useState('');
+  const [reportTab, setReportTab] = useState('analytics');
+  const [analyticsFrom, setAnalyticsFrom] = useState('');
+  const [analyticsTo, setAnalyticsTo] = useState('');
+  const [profileFrom, setProfileFrom] = useState('');
+  const [profileTo, setProfileTo] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
@@ -68,6 +245,7 @@ function ReportPage() {
   const [uploadProgress, setUploadProgress] = useState({});
   const [preview, setPreview] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [editingResultId, setEditingResultId] = useState('');
   const [deletingId, setDeletingId] = useState('');
 
   const loadData = useCallback(async () => {
@@ -159,6 +337,11 @@ function ReportPage() {
     return [...map.values()];
   }, [teamMembers, interviews]);
 
+  const memberColors = useMemo(
+    () => buildMemberColorMap(filterMembers),
+    [filterMembers],
+  );
+
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return interviews.filter((item) => {
@@ -169,6 +352,9 @@ function ReportPage() {
         return false;
       }
       if (stageFilter !== 'all' && item.stage !== stageFilter) return false;
+      const dateKey = interviewDateKey(item.start_time);
+      if (fromDate && dateKey < fromDate) return false;
+      if (toDate && dateKey > toDate) return false;
       if (!q) return true;
       return (
         item.interview_name?.toLowerCase().includes(q) ||
@@ -183,8 +369,139 @@ function ReportPage() {
     callerFilter,
     memberFilter,
     stageFilter,
+    fromDate,
+    toDate,
     search,
   ]);
+
+  const analyticsPeriodRows = useMemo(() => {
+    return interviews.filter((item) => {
+      const dateKey = interviewDateKey(item.start_time);
+      if (analyticsFrom && dateKey < analyticsFrom) return false;
+      if (analyticsTo && dateKey > analyticsTo) return false;
+      return true;
+    });
+  }, [interviews, analyticsFrom, analyticsTo]);
+
+  const callerRateSeries = useMemo(() => {
+    const callerMap = new Map();
+    if (callerScopeId) {
+      callerMap.set(callerScopeId, {
+        id: callerScopeId,
+        name:
+          filterCallers.find((caller) => caller.id === callerScopeId)?.name ||
+          'Caller',
+      });
+    } else {
+      for (const caller of filterCallers) {
+        if (!caller?.id) continue;
+        callerMap.set(caller.id, {
+          id: caller.id,
+          name: caller.name || caller.username || 'Caller',
+        });
+      }
+      for (const item of interviews) {
+        if (!item.caller_id || callerMap.has(item.caller_id)) continue;
+        callerMap.set(item.caller_id, {
+          id: item.caller_id,
+          name:
+            item.caller?.profile?.name || item.caller?.username || 'Caller',
+        });
+      }
+    }
+    return [...callerMap.values()]
+      .map((caller) => {
+        const items = analyticsPeriodRows.filter(
+          (item) => item.caller_id === caller.id,
+        );
+        return {
+          id: caller.id,
+          name: caller.name,
+          color: getCallerColor(caller.id).soft,
+          ...callerRates(items, interviews),
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [
+    analyticsPeriodRows,
+    interviews,
+    filterCallers,
+    callerScopeId,
+  ]);
+
+  const callerChartData = useMemo(
+    () => [
+      {
+        metric: 'Attendance rate',
+        ...Object.fromEntries(
+          callerRateSeries.map((caller) => [caller.id, caller.attendance]),
+        ),
+      },
+      {
+        metric: 'Next-round rate',
+        ...Object.fromEntries(
+          callerRateSeries.map((caller) => [caller.id, caller.nextRound]),
+        ),
+      },
+      {
+        metric: 'Completion rate',
+        ...Object.fromEntries(
+          callerRateSeries.map((caller) => [caller.id, caller.completion]),
+        ),
+      },
+    ],
+    [callerRateSeries],
+  );
+
+  const callerStageRows = useMemo(() => {
+    return callerRateSeries.map((caller) => {
+      const counts = Object.fromEntries(
+        INTERVIEW_STAGES.map((stage) => [stage, 0]),
+      );
+      for (const item of analyticsPeriodRows) {
+        if (item.caller_id !== caller.id) continue;
+        const stage = INTERVIEW_STAGES.includes(item.stage)
+          ? item.stage
+          : DEFAULT_INTERVIEW_STAGE;
+        counts[stage] += 1;
+      }
+      return {
+        id: caller.id,
+        name: caller.name,
+        color: caller.color,
+        counts,
+      };
+    });
+  }, [callerRateSeries, analyticsPeriodRows]);
+
+  const profileStats = useMemo(() => {
+    const counts = new Map();
+    for (const member of filterMembers) {
+      if (!member?.id) continue;
+      counts.set(member.id, {
+        id: member.id,
+        name: member.name || 'Profile',
+        count: 0,
+      });
+    }
+    for (const item of interviews) {
+      const dateKey = interviewDateKey(item.start_time);
+      if (profileFrom && dateKey < profileFrom) continue;
+      if (profileTo && dateKey > profileTo) continue;
+      const id = item.invited_member_id || item.invited_member?.id;
+      if (!id) continue;
+      const current = counts.get(id) || {
+        id,
+        name: item.invited_member?.name || 'Profile',
+        count: 0,
+      };
+      current.count += 1;
+      counts.set(id, current);
+    }
+    return [...counts.values()]
+      .filter((profileStat) => profileStat.count > 0)
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [interviews, filterMembers, profileFrom, profileTo]);
 
   async function patchInterview(item, payload) {
     if (!interviewHasConcluded(item)) {
@@ -357,7 +674,7 @@ function ReportPage() {
     <div className="report-page">
       <header className="report-page__header">
         <div>
-          <h1>Report</h1>
+          <h1>Analysis</h1>
           <p>
             {isTeamMember
               ? 'View interview stages, results, and recordings (read-only).'
@@ -385,6 +702,247 @@ function ReportPage() {
       ) : null}
 
       <div className="report-page__body">
+        <div className="report-tabs" role="tablist" aria-label="Report views">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={reportTab === 'analytics'}
+            className={`report-tabs__tab${reportTab === 'analytics' ? ' is-active' : ''}`}
+            onClick={() => setReportTab('analytics')}
+          >
+            Analytics
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={reportTab === 'record'}
+            className={`report-tabs__tab${reportTab === 'record' ? ' is-active' : ''}`}
+            onClick={() => setReportTab('record')}
+          >
+            Record
+          </button>
+        </div>
+
+        {reportTab === 'record' ? (
+        <div className="report-filters report-filters--top" aria-label="Report filters">
+          <label className="report-field">
+            <span>From</span>
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+            />
+          </label>
+          <label className="report-field">
+            <span>To</span>
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+            />
+          </label>
+          <label className="report-field report-field--search">
+            <span>Search</span>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Name, job, caller..."
+            />
+          </label>
+
+          {showCallerFilter ? (
+            <label className="report-field">
+              <span>Caller</span>
+              <select
+                value={callerFilter}
+                onChange={(e) => setCallerFilter(e.target.value)}
+              >
+                <option value="all">All callers</option>
+                {filterCallers.map((caller) => (
+                  <option key={caller.id} value={caller.id}>
+                    {caller.name || caller.username}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+
+          <label className="report-field">
+            <span>Invited team member</span>
+            <select
+              value={memberFilter}
+              onChange={(e) => setMemberFilter(e.target.value)}
+            >
+              <option value="all">All members</option>
+              {filterMembers.map((member) => (
+                <option key={member.id} value={member.id}>
+                  {member.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="report-field">
+            <span>Stage</span>
+            <select
+              value={stageFilter}
+              onChange={(e) => setStageFilter(e.target.value)}
+            >
+              <option value="all">All stages</option>
+              {INTERVIEW_STAGES.map((stage) => (
+                <option key={stage} value={stage}>
+                  {stage}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <button
+            type="button"
+            className="report-filters__reset"
+            onClick={() => {
+              setCallerFilter('all');
+              setMemberFilter('all');
+              setStageFilter('all');
+              setFromDate('');
+              setToDate('');
+              setSearch('');
+            }}
+          >
+            Reset
+          </button>
+        </div>
+        ) : null}
+
+        {reportTab === 'analytics' ? (
+          <section className="report-analytics" aria-label="Analytics">
+            <section className="report-performance" aria-label="Profile analysis">
+              <div className="report-performance__head">
+                <h2>Profile analysis</h2>
+                <p>Interview invitations for each profile.</p>
+              </div>
+              <div
+                className="report-filters report-filters--panel report-filters--profile"
+                aria-label="Profile analysis dates"
+              >
+                <label className="report-field">
+                  <span>From</span>
+                  <input
+                    type="date"
+                    value={profileFrom}
+                    onChange={(e) => setProfileFrom(e.target.value)}
+                  />
+                </label>
+                <label className="report-field">
+                  <span>To</span>
+                  <input
+                    type="date"
+                    value={profileTo}
+                    onChange={(e) => setProfileTo(e.target.value)}
+                  />
+                </label>
+              </div>
+              {profileStats.length === 0 ? (
+                <p className="report-analytics__hint">
+                  No profile invitations in this period.
+                </p>
+              ) : (
+                <ProfileDonut stats={profileStats} memberColors={memberColors} />
+              )}
+            </section>
+
+            <section className="report-performance" aria-label="Caller analysis">
+              <div className="report-performance__head">
+                <h2>Caller analysis</h2>
+                <p>
+                  Attendance, next-round, and completion rates for each caller.
+                </p>
+              </div>
+              <div
+                className="report-filters report-filters--panel"
+                aria-label="Caller analysis dates"
+              >
+                <label className="report-field">
+                  <span>From</span>
+                  <input
+                    type="date"
+                    value={analyticsFrom}
+                    onChange={(e) => setAnalyticsFrom(e.target.value)}
+                  />
+                </label>
+                <label className="report-field">
+                  <span>To</span>
+                  <input
+                    type="date"
+                    value={analyticsTo}
+                    onChange={(e) => setAnalyticsTo(e.target.value)}
+                  />
+                </label>
+              </div>
+              {callerRateSeries.length === 0 ? (
+                <p className="report-analytics__hint">No callers to show.</p>
+              ) : (
+                <div className="report-caller-chart">
+                  <ResponsiveContainer width="100%" height={360}>
+                    <BarChart
+                      data={callerChartData}
+                      margin={{ top: 8, right: 8, left: 0, bottom: 4 }}
+                      barCategoryGap="18%"
+                      barGap={2}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="metric" tick={{ fill: '#334155', fontSize: 12 }} />
+                      <YAxis
+                        domain={[0, 100]}
+                        tickFormatter={(value) => `${value}%`}
+                        tick={{ fill: '#64748b', fontSize: 12 }}
+                      />
+                      <Tooltip formatter={(value) => `${value}%`} />
+                      <Legend wrapperStyle={{ paddingTop: 8 }} />
+                      {callerRateSeries.map((caller) => (
+                        <Bar
+                          key={caller.id}
+                          dataKey={caller.id}
+                          name={caller.name}
+                          fill={caller.color}
+                          radius={[3, 3, 0, 0]}
+                          isAnimationActive={false}
+                        />
+                      ))}
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+              {callerStageRows.length > 0 ? (
+                <div className="report-stage-table-wrap">
+                  <table className="report-stage-table">
+                    <thead>
+                      <tr>
+                        <th>Caller</th>
+                        {INTERVIEW_STAGES.map((stage) => (
+                          <th key={stage}>{stage}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {callerStageRows.map((row) => (
+                        <tr key={row.id} style={{ color: row.color }}>
+                          <td>{row.name}</td>
+                          {INTERVIEW_STAGES.map((stage) => (
+                            <td key={stage}>{row.counts[stage]}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+            </section>
+          </section>
+        ) : null}
+
+        {reportTab === 'record' ? (
         <section className="report-table-panel" aria-label="Interview results">
           <div className="report-table-panel__toolbar">
             <div>
@@ -395,78 +953,6 @@ function ReportPage() {
                   : `${rows.length} interview${rows.length === 1 ? '' : 's'}`}
               </p>
             </div>
-          </div>
-
-          <div className="report-filters" aria-label="Report filters">
-            <label className="report-field report-field--search">
-              <span>Search</span>
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Name, job, caller..."
-              />
-            </label>
-
-            {showCallerFilter ? (
-              <label className="report-field">
-                <span>Caller</span>
-                <select
-                  value={callerFilter}
-                  onChange={(e) => setCallerFilter(e.target.value)}
-                >
-                  <option value="all">All callers</option>
-                  {filterCallers.map((caller) => (
-                    <option key={caller.id} value={caller.id}>
-                      {caller.name || caller.username}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : null}
-
-            <label className="report-field">
-              <span>Invited team member</span>
-              <select
-                value={memberFilter}
-                onChange={(e) => setMemberFilter(e.target.value)}
-              >
-                <option value="all">All members</option>
-                {filterMembers.map((member) => (
-                  <option key={member.id} value={member.id}>
-                    {member.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="report-field">
-              <span>Stage</span>
-              <select
-                value={stageFilter}
-                onChange={(e) => setStageFilter(e.target.value)}
-              >
-                <option value="all">All stages</option>
-                {INTERVIEW_STAGES.map((stage) => (
-                  <option key={stage} value={stage}>
-                    {stage}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <button
-              type="button"
-              className="report-filters__reset"
-              onClick={() => {
-                setCallerFilter('all');
-                setMemberFilter('all');
-                setStageFilter('all');
-                setSearch('');
-              }}
-            >
-              Reset
-            </button>
           </div>
 
           <div className="report-table-wrap">
@@ -502,9 +988,7 @@ function ReportPage() {
                     deletingId === item.id;
                   const hasVideo = Boolean(item.video_path);
                   const progress = uploadProgress[item.id];
-                  const memberId =
-                    item.invited_member_id || item.invited_member?.id;
-                  const memberColor = getMemberColor(memberId);
+                  const editing = editingResultId === item.id;
                   return (
                     <tr key={item.id}>
                       <td>
@@ -543,24 +1027,9 @@ function ReportPage() {
                           item.caller?.username ||
                           '—'}
                       </td>
+                      <td>{item.invited_member?.name || '—'}</td>
                       <td>
-                        {item.invited_member?.name ? (
-                          <span
-                            className="report-member-chip"
-                            style={{
-                              background: memberColor.bg,
-                              borderColor: memberColor.border,
-                              color: memberColor.text,
-                            }}
-                          >
-                            {item.invited_member.name}
-                          </span>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td>
-                        {canEditStage(item) ? (
+                        {canEditStage(item) && editing ? (
                           <select
                             className="report-inline-select"
                             value={item.stage || DEFAULT_INTERVIEW_STAGE}
@@ -587,7 +1056,7 @@ function ReportPage() {
                         )}
                       </td>
                       <td>
-                        {canEditOutcome(item) ? (
+                        {canEditOutcome(item) && editing ? (
                           <select
                             className={`report-inline-select report-inline-select--attendance${
                               item.attendance === 'join'
@@ -626,7 +1095,7 @@ function ReportPage() {
                         )}
                       </td>
                       <td>
-                        {canEditOutcome(item) ? (
+                        {canEditOutcome(item) && editing ? (
                           <select
                             className={`report-inline-select report-inline-select--result${
                               item.result === 'pass'
@@ -730,15 +1199,23 @@ function ReportPage() {
                             </>
                           ) : null}
 
+                          {canEditStage(item) || canEditOutcome(item) ? (
+                            <EditButton
+                              iconOnly
+                              label={editing ? 'Done' : 'Edit'}
+                              disabled={busy}
+                              onClick={() =>
+                                setEditingResultId(editing ? '' : item.id)
+                              }
+                            />
+                          ) : null}
+
                           {canDeleteResult() ? (
-                            <button
-                              type="button"
-                              className="report-video-btn report-video-btn--danger"
+                            <DeleteButton
+                              iconOnly
                               disabled={busy}
                               onClick={() => setDeleteTarget(item)}
-                            >
-                              Delete
-                            </button>
+                            />
                           ) : null}
 
                           {progress != null ? (
@@ -761,6 +1238,7 @@ function ReportPage() {
             </table>
           </div>
         </section>
+        ) : null}
       </div>
 
       {preview ? (

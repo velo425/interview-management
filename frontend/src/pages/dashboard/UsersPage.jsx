@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import UserMenu from '../../components/dashboard/UserMenu';
 import UserFormModal from '../../components/users/UserFormModal';
+import { DeleteButton, EditButton } from '../../components/ui/ActionButtons';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import { useAuth } from '../../context/AuthContext';
 import { ensureCallerProfile } from '../../lib/callersApi';
@@ -215,14 +216,10 @@ function UsersPage() {
               </p>
             </div>
             <div className="users-panel__actions">
-              <button
-                type="button"
-                className="users-btn-danger"
+              <DeleteButton
                 disabled={!selectedIds.length || busy}
                 onClick={() => setDeleteOpen(true)}
-              >
-                Delete
-              </button>
+              />
               <button
                 type="button"
                 className="users-btn-primary"
@@ -367,14 +364,10 @@ function UsersPage() {
                               </button>
                             </>
                           ) : (
-                            <button
-                              type="button"
-                              className="users-btn-ghost"
+                            <EditButton
                               disabled={Boolean(editingId) || busy}
                               onClick={() => startEdit(user)}
-                            >
-                              Edit
-                            </button>
+                            />
                           )}
                         </div>
                       </td>

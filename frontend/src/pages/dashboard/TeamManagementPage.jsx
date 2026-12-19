@@ -1,27 +1,48 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
 import UserMenu from '../../components/dashboard/UserMenu';
 import TeamMemberFormModal from '../../components/team/TeamMemberFormModal';
+import { DeleteButton, EditButton } from '../../components/ui/ActionButtons';
 import ConfirmDialog from '../../components/ui/ConfirmDialog';
 import { useAuth } from '../../context/AuthContext';
+import { openDashboardPath } from '../../lib/navigation';
 import { canEditWorkspace, isTeamMemberRole } from '../../lib/roles';
 import {
   createTeamMember,
   deleteTeamMembers,
   fetchTeamMembers,
+  updateTeamMember,
   uploadResume,
 } from '../../lib/teamApi';
 import './TeamManagementPage.css';
 
+function formatBirthDate(value) {
+  if (!value) return '—';
+  const date = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+function placeFromMember(member) {
+  return {
+    city: String(member?.city || '').trim(),
+    state: String(member?.state || '').trim(),
+    zipcode: String(member?.zipcode || '').trim(),
+    address: String(member?.address || '').trim(),
+  };
+}
+
 function TeamManagementPage() {
-  const navigate = useNavigate();
   const { profile } = useAuth();
   const canEdit = canEditWorkspace(profile?.user_role);
   const isTeamMember = isTeamMemberRole(profile?.user_role);
   const [members, setMembers] = useState([]);
-  const [selectedMemberIds, setSelectedMemberIds] = useState([]);
   const [memberFormOpen, setMemberFormOpen] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [editingMember, setEditingMember] = useState(null);
+  const [pendingDelete, setPendingDelete] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -32,7 +53,6 @@ function TeamManagementPage() {
     try {
       const memberRows = await fetchTeamMembers();
       setMembers(memberRows);
-      setSelectedMemberIds([]);
     } catch (err) {
       setError(err.message || 'Failed to load team data.');
     } finally {
@@ -44,50 +64,52 @@ function TeamManagementPage() {
     loadData();
   }, [loadData]);
 
-  const allMembersSelected = useMemo(
-    () => members.length > 0 && selectedMemberIds.length === members.length,
-    [members, selectedMemberIds],
-  );
+  const deleteMessage = pendingDelete
+    ? `Delete ${pendingDelete.name}? This cannot be undone.`
+    : '';
 
-  const deleteMessage = useMemo(() => {
-    const count = selectedMemberIds.length;
-    return `Delete ${count} team member${count === 1 ? '' : 's'}? This cannot be undone.`;
-  }, [selectedMemberIds.length]);
-
-  function toggleMember(id) {
-    setSelectedMemberIds((current) =>
-      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
-    );
+  function openCreateMember() {
+    setEditingMember(null);
+    setMemberFormOpen(true);
   }
 
-  function toggleAllMembers() {
-    setSelectedMemberIds(allMembersSelected ? [] : members.map((member) => member.id));
+  function openEditMember(member) {
+    setEditingMember(member);
+    setMemberFormOpen(true);
   }
 
-  async function handleCreateMember({ member, resumeFile }) {
-    const created = await createTeamMember(member);
-    if (resumeFile) {
-      await uploadResume(created.id, resumeFile);
+  async function handleSaveMember({ member, resumeFile }) {
+    if (editingMember?.id) {
+      await updateTeamMember(editingMember.id, member);
+      if (resumeFile) {
+        await uploadResume(editingMember.id, resumeFile);
+      }
+    } else {
+      const created = await createTeamMember(member);
+      if (resumeFile) {
+        await uploadResume(created.id, resumeFile);
+      }
     }
+    setEditingMember(null);
     await loadData();
   }
 
-  async function confirmDeleteMembers() {
-    if (!selectedMemberIds.length) return;
+  async function confirmDeleteMember() {
+    if (!pendingDelete?.id) return;
 
     setBusy(true);
     setError('');
     try {
-      await deleteTeamMembers(selectedMemberIds);
-      setConfirmOpen(false);
+      await deleteTeamMembers([pendingDelete.id]);
+      setPendingDelete(null);
       await loadData();
     } catch (err) {
       setError(
         err.message?.includes('foreign key')
           ? 'Cannot delete a team member who is linked to interviews.'
-          : err.message || 'Failed to delete team members.',
+          : err.message || 'Failed to delete team member.',
       );
-      setConfirmOpen(false);
+      setPendingDelete(null);
     } finally {
       setBusy(false);
     }
@@ -97,11 +119,11 @@ function TeamManagementPage() {
     <div className="team-page">
       <header className="team-page__header">
         <div>
-          <h1>Team</h1>
+          <h1>Profile</h1>
           <p>
             {isTeamMember
-              ? 'View team members and resumes (read-only).'
-              : 'Manage invited team members and resumes.'}
+              ? 'View profiles and resumes (read-only).'
+              : 'Manage invited profiles and resumes.'}
           </p>
         </div>
         <UserMenu />
@@ -111,28 +133,20 @@ function TeamManagementPage() {
       {loading ? <div className="team-page__status">Loading...</div> : null}
 
       {!loading ? (
-        <section className="team-panel" aria-label="Team members">
+        <section className="team-panel" aria-label="Profiles">
           <div className="team-panel__toolbar">
             <div>
-              <h2>Team members</h2>
+              <h2>Profiles</h2>
               <p>
-                {members.length} member{members.length === 1 ? '' : 's'}
+                {members.length} profile{members.length === 1 ? '' : 's'}
               </p>
             </div>
             {canEdit ? (
               <div className="team-panel__actions">
                 <button
                   type="button"
-                  className="team-btn-danger"
-                  disabled={!selectedMemberIds.length || busy}
-                  onClick={() => setConfirmOpen(true)}
-                >
-                  Delete
-                </button>
-                <button
-                  type="button"
                   className="team-btn-primary"
-                  onClick={() => setMemberFormOpen(true)}
+                  onClick={openCreateMember}
                 >
                   + Add
                 </button>
@@ -142,77 +156,85 @@ function TeamManagementPage() {
             )}
           </div>
 
-          <div className="team-table-wrap">
-            <table className="team-table">
-              <thead>
-                <tr>
+          {members.length === 0 ? (
+            <div className="team-cards__empty">
+              {canEdit
+                ? 'No profiles yet. Click Add to create one.'
+                : 'No profiles available for your account.'}
+            </div>
+          ) : (
+            <div className="team-cards">
+              {members.map((member) => {
+                const place = placeFromMember(member);
+                return (
+                <article key={member.id} className="team-card">
+                  <button
+                    type="button"
+                    className="team-card__name"
+                    onClick={() =>
+                      openDashboardPath(`/dashboard/team/members/${member.id}`)
+                    }
+                  >
+                    {member.name}
+                  </button>
+                  <p className="team-card__email">{member.email}</p>
+                  <dl className="team-card__fields">
+                    <div>
+                      <dt>Phone</dt>
+                      <dd>{member.phone_number || '—'}</dd>
+                    </div>
+                    <div>
+                      <dt>Date of birth</dt>
+                      <dd>{formatBirthDate(member.date_of_birth)}</dd>
+                    </div>
+                    <div>
+                      <dt>SSN last four</dt>
+                      <dd>{member.ssn_last4 || '—'}</dd>
+                    </div>
+                    <div>
+                      <dt>City</dt>
+                      <dd>{place.city || '—'}</dd>
+                    </div>
+                    <div>
+                      <dt>State</dt>
+                      <dd>{place.state || '—'}</dd>
+                    </div>
+                    <div>
+                      <dt>Zipcode</dt>
+                      <dd>{place.zipcode || '—'}</dd>
+                    </div>
+                    <div>
+                      <dt>Full address</dt>
+                      <dd>{place.address || '—'}</dd>
+                    </div>
+                    <div>
+                      <dt>LinkedIn</dt>
+                      <dd>
+                        {member.linkedin_url ? (
+                          <a
+                            href={member.linkedin_url}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {member.linkedin_url}
+                          </a>
+                        ) : (
+                          '—'
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
                   {canEdit ? (
-                    <th className="team-table__check">
-                      <input
-                        type="checkbox"
-                        checked={allMembersSelected}
-                        onChange={toggleAllMembers}
-                        aria-label="Select all team members"
-                      />
-                    </th>
+                    <div className="team-card__actions">
+                      <EditButton onClick={() => openEditMember(member)} />
+                      <DeleteButton onClick={() => setPendingDelete(member)} />
+                    </div>
                   ) : null}
-                  <th>Name</th>
-                  <th>Title</th>
-                  <th>Email</th>
-                  <th>Phone</th>
-                  <th>Location</th>
-                  <th>Resume</th>
-                </tr>
-              </thead>
-              <tbody>
-                {members.length === 0 ? (
-                  <tr>
-                    <td colSpan={canEdit ? 7 : 6} className="team-table__empty">
-                      {canEdit
-                        ? 'No team members yet. Click Add to create one.'
-                        : 'No team members available for your account.'}
-                    </td>
-                  </tr>
-                ) : (
-                  members.map((member) => (
-                    <tr
-                      key={member.id}
-                      className="team-table__row"
-                      onClick={() => navigate(`/dashboard/team/members/${member.id}`)}
-                    >
-                      {canEdit ? (
-                        <td
-                          className="team-table__check"
-                          onClick={(event) => event.stopPropagation()}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={selectedMemberIds.includes(member.id)}
-                            onChange={() => toggleMember(member.id)}
-                            aria-label={`Select ${member.name}`}
-                          />
-                        </td>
-                      ) : null}
-                      <td>
-                        <strong>{member.name}</strong>
-                      </td>
-                      <td>{member.professional_title || '—'}</td>
-                      <td>{member.email}</td>
-                      <td>{member.phone_number || '—'}</td>
-                      <td>{member.location || '—'}</td>
-                      <td>
-                        <span
-                          className={`team-badge${member.resume_file ? ' is-ready' : ''}`}
-                        >
-                          {member.resume_file ? 'Uploaded' : 'Missing'}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                </article>
+                );
+              })}
+            </div>
+          )}
         </section>
       ) : null}
 
@@ -220,19 +242,23 @@ function TeamManagementPage() {
         <>
           <TeamMemberFormModal
             open={memberFormOpen}
-            onClose={() => setMemberFormOpen(false)}
-            onSubmit={handleCreateMember}
+            member={editingMember}
+            onClose={() => {
+              setMemberFormOpen(false);
+              setEditingMember(null);
+            }}
+            onSubmit={handleSaveMember}
           />
 
           <ConfirmDialog
-            open={confirmOpen}
-            title="Delete team members"
+            open={Boolean(pendingDelete)}
+            title="Delete profile"
             message={deleteMessage}
             confirmLabel="Delete"
             cancelLabel="Cancel"
             busy={busy}
-            onCancel={() => setConfirmOpen(false)}
-            onConfirm={confirmDeleteMembers}
+            onCancel={() => setPendingDelete(null)}
+            onConfirm={confirmDeleteMember}
           />
         </>
       ) : null}

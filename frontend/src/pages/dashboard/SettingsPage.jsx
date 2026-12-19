@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import UserMenu from '../../components/dashboard/UserMenu';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -7,7 +7,7 @@ import {
   fetchGmailConnections,
   startGmailConnect,
 } from '../../lib/mailApi';
-import { canManageMail, canReadMail } from '../../lib/roles';
+import { canManageGoogleAccounts, canViewGoogleAccounts } from '../../lib/roles';
 import './SettingsPage.css';
 
 function formatSyncTime(value) {
@@ -36,11 +36,10 @@ function SettingsPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { profile } = useAuth();
-  const canManage = canManageMail(profile?.user_role);
-  const canViewConnections = canReadMail(profile?.user_role);
+  const canManage = canManageGoogleAccounts(profile?.user_role);
+  const canViewConnections = canViewGoogleAccounts(profile?.user_role);
 
   const [connections, setConnections] = useState([]);
-  const [syncQuery, setSyncQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState('');
   const [error, setError] = useState('');
@@ -57,7 +56,6 @@ function SettingsPage() {
     try {
       const data = await fetchGmailConnections();
       setConnections(data.connections || []);
-      setSyncQuery(data.syncQuery || '');
     } catch (err) {
       setError(err.message || 'Failed to load Gmail connections.');
       setConnections([]);
@@ -81,9 +79,7 @@ function SettingsPage() {
           `Initial sync did not complete: ${decodeURIComponent(syncError)}`,
         );
       } else {
-        setStatus(
-          'Gmail authorized and verified. Initial interview mail sync finished.',
-        );
+        setStatus('Google account authorized. Calendar sync can use this connection.');
       }
       navigate('/dashboard/settings', { replace: true });
       loadConnections();
@@ -115,7 +111,7 @@ function SettingsPage() {
     if (!canManage) return;
     if (
       !window.confirm(
-        `Disconnect Gmail for ${row.name || row.email}? Synced mail for this member will be removed from Cal.ID.`,
+        `Disconnect Google for ${row.name || row.email}? Calendar sync for this member will stop.`,
       )
     ) {
       return;
@@ -138,7 +134,7 @@ function SettingsPage() {
       <header className="settings-page__header">
         <div>
           <h1>Settings</h1>
-          <p>Manage workspace preferences and Gmail authorizations.</p>
+          <p>Manage Google accounts used for calendar sync.</p>
         </div>
         <UserMenu />
       </header>
@@ -153,18 +149,13 @@ function SettingsPage() {
       <section className="settings-card" aria-label="Gmail connections">
         <div className="settings-card__head">
           <div>
-            <h2>Gmail Connections</h2>
+            <h2>Google accounts</h2>
             <p>
               {canManage
-                ? 'Connect each team member’s personal Gmail with one-time Google consent (gmail.readonly). Cal.ID syncs interview mail directly — no inbox forwarding.'
-                : 'View Gmail connection status for every team member. Only admins can connect or disconnect accounts.'}
+                ? 'Connect each team member’s Google account so Schedule can sync their calendar.'
+                : 'View Google connection status for every team member. Only admins can connect or disconnect accounts.'}
             </p>
           </div>
-          {canViewConnections ? (
-            <Link to="/dashboard/mail" className="settings-link">
-              Open Mail
-            </Link>
-          ) : null}
         </div>
 
         {!canViewConnections ? (
@@ -176,8 +167,8 @@ function SettingsPage() {
         ) : !connections.length ? (
           <p className="settings-muted">
             {canManage
-              ? 'Add team members on the Team page, then connect their Gmail here.'
-              : 'No team members yet. Ask an admin to add team members and connect Gmail.'}
+              ? 'Add profiles on the Profile page, then connect their Gmail here.'
+              : 'No profiles yet. Ask an admin to add profiles and connect Gmail.'}
           </p>
         ) : (
           <div className="settings-table-wrap">
@@ -280,28 +271,10 @@ function SettingsPage() {
           </div>
         )}
 
-        {syncQuery ? (
-          <details className="settings-query">
-            <summary>Interview mail search query</summary>
-            <code>{syncQuery}</code>
-          </details>
-        ) : null}
-
         {canViewConnections ? (
           <p className="settings-muted">
-            {canManage ? (
-              <>
-                After accounts show <strong>Connected</strong>, open{' '}
-                <Link to="/dashboard/mail">Mail</Link> to view all mailboxes or
-                filter by team member. Use <strong>Full sync</strong> to refresh
-                the last 7 days.
-              </>
-            ) : (
-              <>
-                Open <Link to="/dashboard/mail">Mail</Link> to browse interview
-                email. Connection and sync actions are admin-only.
-              </>
-            )}
+            Connected accounts are used by Schedule calendar sync. Connection
+            changes are admin-only.
           </p>
         ) : null}
       </section>

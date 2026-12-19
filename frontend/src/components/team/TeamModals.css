@@ -48,6 +48,20 @@
   gap: 12px;
 }
 
+.team-form__place {
+  display: grid;
+  grid-template-columns: 1.4fr 0.8fr 0.8fr;
+  gap: 8px;
+}
+
+.team-form__place input {
+  width: 100%;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+}
+
 .team-field {
   display: flex;
   flex-direction: column;
@@ -203,7 +217,8 @@
 }
 
 @media (max-width: 640px) {
-  .team-form__grid {
+  .team-form__grid,
+  .team-form__place {
     grid-template-columns: 1fr;
   }
 }

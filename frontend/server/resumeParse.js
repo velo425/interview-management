@@ -111,13 +111,90 @@ export function extractMemberFields(rawText, filename = '') {
     contact.title ||
     '';
 
+  const place = splitLocation(location);
+  const address = extractStreetAddress(lines) || '';
+  const linkedin_url = extractLinkedIn(text);
+
   return {
     name: titleCaseName(name),
     professional_title: cleanTitle(professional_title),
     email: String(email || '').toLowerCase(),
     phone_number,
     location,
+    city: place.city,
+    state: place.state,
+    zipcode: place.zipcode,
+    address,
+    linkedin_url,
   };
+}
+
+const US_STATES = {
+  alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA',
+  colorado: 'CO', connecticut: 'CT', delaware: 'DE', florida: 'FL', georgia: 'GA',
+  hawaii: 'HI', idaho: 'ID', illinois: 'IL', indiana: 'IN', iowa: 'IA',
+  kansas: 'KS', kentucky: 'KY', louisiana: 'LA', maine: 'ME', maryland: 'MD',
+  massachusetts: 'MA', michigan: 'MI', minnesota: 'MN', mississippi: 'MS',
+  missouri: 'MO', montana: 'MT', nebraska: 'NE', nevada: 'NV',
+  'new hampshire': 'NH', 'new jersey': 'NJ', 'new mexico': 'NM', 'new york': 'NY',
+  'north carolina': 'NC', 'north dakota': 'ND', ohio: 'OH', oklahoma: 'OK',
+  oregon: 'OR', pennsylvania: 'PA', 'rhode island': 'RI', 'south carolina': 'SC',
+  'south dakota': 'SD', tennessee: 'TN', texas: 'TX', utah: 'UT', vermont: 'VT',
+  virginia: 'VA', washington: 'WA', 'west virginia': 'WV', wisconsin: 'WI',
+  wyoming: 'WY', 'district of columbia': 'DC',
+};
+
+function normalizeState(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  if (/^[A-Za-z]{2}$/.test(raw)) return raw.toUpperCase();
+  return US_STATES[raw.toLowerCase()] || raw;
+}
+
+function splitLocation(location) {
+  const text = String(location || '').replace(/\s+/g, ' ').trim();
+  if (!text) return { city: '', state: '', zipcode: '' };
+
+  const withZip = text.match(
+    /^(.+?),\s*([A-Za-z]{2}|[A-Za-z][A-Za-z .]+?)\s+(\d{5}(?:-\d{4})?)$/,
+  );
+  if (withZip) {
+    return {
+      city: withZip[1].trim(),
+      state: normalizeState(withZip[2]),
+      zipcode: withZip[3],
+    };
+  }
+
+  const parts = text.split(',').map((part) => part.trim()).filter(Boolean);
+  if (parts.length >= 2) {
+    return {
+      city: parts[0],
+      state: normalizeState(parts.slice(1).join(', ')),
+      zipcode: '',
+    };
+  }
+
+  return { city: text, state: '', zipcode: '' };
+}
+
+function extractStreetAddress(lines) {
+  const streetRe =
+    /\b\d{1,6}\s+[A-Za-z0-9.'-]+(?:\s+[A-Za-z0-9.'-]+){0,6}\s+(?:Street|St|Drive|Dr|Avenue|Ave|Road|Rd|Lane|Ln|Boulevard|Blvd|Way|Court|Ct|Place|Pl|Terrace|Ter)\b\.?/i;
+  for (const line of lines.slice(0, 16)) {
+    const match = String(line || '').match(streetRe);
+    if (match) return match[0].replace(/\s+/g, ' ').trim();
+  }
+  return '';
+}
+
+function extractLinkedIn(text) {
+  const match = String(text || '').match(
+    /(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[A-Za-z0-9_-]+\/?/i,
+  );
+  if (!match) return '';
+  const url = match[0].replace(/\/$/, '');
+  return url.startsWith('http') ? url : `https://${url}`;
 }
 
 function detectKind(filename, contentType) {

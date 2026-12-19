@@ -19,9 +19,10 @@ function Sidebar() {
 
   const icons = {
     schedule: CalendarIcon,
+    analysis: ReportIcon,
     report: ReportIcon,
+    payroll: PayrollIcon,
     team: TeamIcon,
-    mail: MailIcon,
     jobs: JobsIcon,
     users: UsersIcon,
     callers: CallersIcon,
@@ -98,6 +99,29 @@ function CalendarIcon() {
   );
 }
 
+function PayrollIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <ellipse cx="12" cy="7" rx="7" ry="3" stroke="currentColor" strokeWidth="1.8" />
+      <path
+        d="M5 7v4c0 1.7 3.1 3 7 3s7-1.3 7-3V7"
+        stroke="currentColor"
+        strokeWidth="1.8"
+      />
+      <path
+        d="M5 11v4c0 1.7 3.1 3 7 3s7-1.3 7-3v-4"
+        stroke="currentColor"
+        strokeWidth="1.8"
+      />
+      <path
+        d="M5 15v2c0 1.7 3.1 3 7 3s7-1.3 7-3v-2"
+        stroke="currentColor"
+        strokeWidth="1.8"
+      />
+    </svg>
+  );
+}
+
 function ReportIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -117,21 +141,6 @@ function TeamIcon() {
         stroke="currentColor"
         strokeWidth="1.8"
         strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function MailIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect x="3" y="5" width="18" height="14" rx="2" stroke="currentColor" strokeWidth="1.8" />
-      <path
-        d="M4 7l8 6 8-6"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
       />
     </svg>
   );
