@@ -11,6 +11,7 @@ import {
   recordPayment,
   updateCallerRate,
 } from '../../lib/payrollApi';
+import { isCallerRole } from '../../lib/roles';
 import './PayrollPage.css';
 
 function monthRange() {
@@ -29,6 +30,8 @@ function inRange(dateKey, from, to) {
 
 function PayrollPage() {
   const { profile } = useAuth();
+  const isCaller = isCallerRole(profile?.user_role);
+  const ownCallerId = isCaller ? profile?.id || '' : '';
   const initialRange = useMemo(() => monthRange(), []);
 
   const [fromDate, setFromDate] = useState(initialRange.from);
@@ -59,13 +62,21 @@ function PayrollPage() {
         fetchTimeRequests(),
         fetchPayments(),
       ]);
-      const visibleCallers = callerRows.filter((caller) => caller.active);
-      setCallers(visibleCallers);
-      setRequests(requestRows);
-      setPayments(paymentRows);
+      const scopedCallers = ownCallerId
+        ? callerRows.filter((caller) => caller.id === ownCallerId)
+        : callerRows.filter((caller) => caller.active);
+      const scopedRequests = ownCallerId
+        ? requestRows.filter((request) => request.caller_id === ownCallerId)
+        : requestRows;
+      const scopedPayments = ownCallerId
+        ? paymentRows.filter((payment) => payment.caller_id === ownCallerId)
+        : paymentRows;
+      setCallers(scopedCallers);
+      setRequests(scopedRequests);
+      setPayments(scopedPayments);
       setRateDrafts(
         Object.fromEntries(
-          visibleCallers.map((caller) => [caller.id, String(caller.hourly_rate)]),
+          scopedCallers.map((caller) => [caller.id, String(caller.hourly_rate)]),
         ),
       );
     } catch (err) {
@@ -73,7 +84,7 @@ function PayrollPage() {
     } finally {
       setLoading(false);
     }
-  }, [profile]);
+  }, [profile, ownCallerId]);
 
   useEffect(() => {
     loadData();
@@ -91,14 +102,16 @@ function PayrollPage() {
     [callers],
   );
 
+  const activeCallerFilter = ownCallerId || callerFilter;
+
   const analysisRequests = useMemo(() => {
     return requests.filter((request) => {
-      if (callerFilter !== 'all' && request.caller_id !== callerFilter) {
+      if (activeCallerFilter !== 'all' && request.caller_id !== activeCallerFilter) {
         return false;
       }
       return inRange(request.work_date, fromDate, toDate);
     });
-  }, [requests, callerFilter, fromDate, toDate]);
+  }, [requests, activeCallerFilter, fromDate, toDate]);
 
   const analysisPending = analysisRequests.filter(
     (request) => request.status === 'pending',
@@ -109,12 +122,12 @@ function PayrollPage() {
 
   const visiblePayments = useMemo(() => {
     return payments.filter((payment) => {
-      if (callerFilter !== 'all' && payment.caller_id !== callerFilter) {
+      if (activeCallerFilter !== 'all' && payment.caller_id !== activeCallerFilter) {
         return false;
       }
       return inRange(payment.paid_on, fromDate, toDate);
     });
-  }, [payments, callerFilter, fromDate, toDate]);
+  }, [payments, activeCallerFilter, fromDate, toDate]);
 
   const summary = useMemo(() => {
     const pendingMinutesTotal = analysisPending.reduce(
@@ -146,7 +159,7 @@ function PayrollPage() {
       ...analysisApproved.map((request) => request.caller_id),
     ]);
     return [...ids]
-      .filter((id) => callerFilter === 'all' || id === callerFilter)
+      .filter((id) => activeCallerFilter === 'all' || id === activeCallerFilter)
       .map((callerId) => {
         const caller = callers.find((item) => item.id === callerId);
         const approved = analysisApproved.filter(
@@ -177,7 +190,7 @@ function PayrollPage() {
     callers,
     analysisApproved,
     visiblePayments,
-    callerFilter,
+    activeCallerFilter,
     callerName,
   ]);
 
@@ -198,6 +211,59 @@ function PayrollPage() {
     return [...map.values()].sort((a, b) => b.date.localeCompare(a.date));
   }, [analysisApproved]);
 
+  const ownRate = ownCallerId ? callerRate(ownCallerId) : 0;
+  const ownApprovedMinutes = analysisApproved.reduce(
+    (sum, request) => sum + (request.approved_minutes || 0),
+    0,
+  );
+  const ownEarned = (ownApprovedMinutes / 60) * ownRate;
+  const ownPaid = visiblePayments.reduce(
+    (sum, payment) => sum + payment.amount,
+    0,
+  );
+
+  const callerDailyRows = useMemo(() => {
+    if (!ownCallerId) return [];
+    const map = new Map();
+    for (const request of analysisApproved) {
+      const current = map.get(request.work_date) || {
+        date: request.work_date,
+        minutes: 0,
+        earned: 0,
+        paid: 0,
+      };
+      const minutes = request.approved_minutes || 0;
+      current.minutes += minutes;
+      current.earned += (minutes / 60) * ownRate;
+      map.set(request.work_date, current);
+    }
+    for (const payment of visiblePayments) {
+      const current = map.get(payment.paid_on) || {
+        date: payment.paid_on,
+        minutes: 0,
+        earned: 0,
+        paid: 0,
+      };
+      current.paid += payment.amount;
+      map.set(payment.paid_on, current);
+    }
+    const chronological = [...map.values()].sort((a, b) =>
+      a.date.localeCompare(b.date),
+    );
+    let earnedToDate = 0;
+    let paidToDate = 0;
+    const withPending = chronological.map((row) => {
+      earnedToDate += row.earned;
+      paidToDate += row.paid;
+      return {
+        ...row,
+        rate: ownRate,
+        pending: Math.max(0, earnedToDate - paidToDate),
+      };
+    });
+    return withPending.sort((a, b) => b.date.localeCompare(a.date));
+  }, [ownCallerId, analysisApproved, visiblePayments, ownRate]);
+
   const paidByDate = useMemo(() => {
     const map = new Map();
     for (const payment of visiblePayments) {
@@ -214,6 +280,7 @@ function PayrollPage() {
   }, [visiblePayments]);
 
   async function handleSaveRate(callerId) {
+    if (isCaller) return;
     setBusy(true);
     setError('');
     try {
@@ -229,6 +296,7 @@ function PayrollPage() {
 
   async function handleRecordPayment(event) {
     event.preventDefault();
+    if (isCaller) return;
     setBusy(true);
     setError('');
     setStatus('');
@@ -255,7 +323,11 @@ function PayrollPage() {
       <header className="payroll-page__header">
         <div>
           <h1>Payroll</h1>
-          <p>Track approved pay by caller and date.</p>
+          <p>
+            {isCaller
+              ? 'Your approved pay, payments, and pending balance by date.'
+              : 'Track approved pay by caller and date.'}
+          </p>
         </div>
         <UserMenu />
       </header>
@@ -281,22 +353,92 @@ function PayrollPage() {
             onChange={(e) => setToDate(e.target.value)}
           />
         </label>
-        <label>
-          <span>Caller</span>
-          <select
-            value={callerFilter}
-            onChange={(e) => setCallerFilter(e.target.value)}
-          >
-            <option value="all">All callers</option>
-            {callers.map((caller) => (
-              <option key={caller.id} value={caller.id}>
-                {caller.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {isCaller ? null : (
+          <label>
+            <span>Caller</span>
+            <select
+              value={callerFilter}
+              onChange={(e) => setCallerFilter(e.target.value)}
+            >
+              <option value="all">All callers</option>
+              {callers.map((caller) => (
+                <option key={caller.id} value={caller.id}>
+                  {caller.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
 
+      {isCaller ? (
+        <>
+          <div className="payroll-cards is-caller">
+            <article>
+              <span>Rate</span>
+              <strong>{formatMoney(ownRate)}</strong>
+            </article>
+            <article>
+              <span>Approved time</span>
+              <strong>{formatMinutes(ownApprovedMinutes)}</strong>
+            </article>
+            <article>
+              <span>Earned</span>
+              <strong>{formatMoney(ownEarned)}</strong>
+            </article>
+            <article>
+              <span>Paid</span>
+              <strong>{formatMoney(ownPaid)}</strong>
+            </article>
+            <article>
+              <span>Pending payment</span>
+              <strong>{formatMoney(Math.max(0, ownEarned - ownPaid))}</strong>
+            </article>
+          </div>
+
+          <section className="payroll-panel">
+            <div className="payroll-panel__head">
+              <h2>Pay by date</h2>
+              <p>
+                Approved time and earned pay use the interview date. Paid amounts
+                use the payment date. Pending payment is the unpaid balance
+                through that date.
+              </p>
+            </div>
+            {callerDailyRows.length === 0 ? (
+              <p className="payroll-empty">
+                No approved pay or payments in this date range.
+              </p>
+            ) : (
+              <table className="payroll-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Rate</th>
+                    <th>Approved time</th>
+                    <th>Earned</th>
+                    <th>Paid</th>
+                    <th>Pending payment</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {callerDailyRows.map((row) => (
+                    <tr key={row.date}>
+                      <td>{row.date}</td>
+                      <td>{formatMoney(row.rate)}</td>
+                      <td>{formatMinutes(row.minutes)}</td>
+                      <td>{formatMoney(row.earned)}</td>
+                      <td>{formatMoney(row.paid)}</td>
+                      <td>{formatMoney(row.pending)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+        </>
+      ) : (
+        <>
       <div className="payroll-cards">
         <article>
           <span>Interview caller work</span>
@@ -513,6 +655,8 @@ function PayrollPage() {
           </table>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }

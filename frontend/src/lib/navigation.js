@@ -25,7 +25,7 @@ export const NAV_ITEMS = [
     id: 'payroll',
     label: 'Payroll',
     path: '/dashboard/payroll',
-    roles: [ROLES.ADMIN],
+    roles: [ROLES.ADMIN, ROLES.CALLER],
   },
   {
     id: 'team',

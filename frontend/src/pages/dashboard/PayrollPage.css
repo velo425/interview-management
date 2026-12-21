@@ -467,6 +467,10 @@
   margin-bottom: 16px;
 }
 
+.payroll-cards.is-caller {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
 .payroll-cards article,
 .payroll-panel {
   border: 1px solid #e2e8f0;
@@ -625,7 +629,8 @@
 }
 
 @media (max-width: 900px) {
-  .payroll-cards {
+  .payroll-cards,
+  .payroll-cards.is-caller {
     grid-template-columns: 1fr 1fr;
   }
 
