@@ -7,7 +7,7 @@ import UserMenu from '../../components/dashboard/UserMenu';
 import { DeleteButton, EditButton } from '../../components/ui/ActionButtons';
 import { useAuth } from '../../context/AuthContext';
 import { getCallerColor } from '../../lib/callerColors';
-import { fetchInterviews, interviewHasConcluded } from '../../lib/interviewsApi';
+import { fetchInterviews, interviewHasStarted } from '../../lib/interviewsApi';
 import {
   deletePendingTimeRequest,
   fetchCallerRates,
@@ -245,7 +245,7 @@ function TimeReportPage() {
     if (!isCaller) return [];
     const drafted = new Set(draftItems.map((item) => item.interviewId));
     return interviews.filter((interview) => {
-      if (!interviewHasConcluded(interview)) return false;
+      if (!interviewHasStarted(interview)) return false;
       if (localDateKey(interview.start_time) !== workDate) return false;
       if (drafted.has(interview.id)) return false;
       const existing = requestByInterview.get(interview.id);

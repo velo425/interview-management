@@ -297,6 +297,12 @@ export function interviewHasConcluded(interview) {
   return Number.isFinite(end) && end > 0 && Date.now() >= end;
 }
 
+/** True when the scheduled interview start time has been reached. */
+export function interviewHasStarted(interview) {
+  const start = new Date(interview?.start_time || 0).getTime();
+  return Number.isFinite(start) && start > 0 && Date.now() >= start;
+}
+
 export async function updateInterview(id, payload) {
   const next = payload || {};
   // Stage/caller/job enrichment may be edited before the session.

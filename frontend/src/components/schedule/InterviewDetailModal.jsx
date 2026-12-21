@@ -10,7 +10,6 @@ import {
 import {
   interviewAttendeeLabels,
   interviewCompanyName,
-  interviewHasConcluded,
   interviewJobTitle,
   interviewOrganizerParts,
 } from '../../lib/interviewsApi';
@@ -114,9 +113,7 @@ function InterviewDetailModal({
     setSubmitting(false);
   }, [interview, jobs]);
 
-  const canEditInterview = Boolean(
-    interview && isAdmin && !interviewHasConcluded(interview),
-  );
+  const canEditInterview = Boolean(interview && isAdmin);
 
   const baseline = useMemo(() => {
     if (!interview) {
@@ -213,7 +210,7 @@ function InterviewDetailModal({
   async function handleSave() {
     setError('');
     if (!canEditInterview) {
-      setError('Past interviews cannot be edited.');
+      setError('Only an admin can edit this interview.');
       handleCancelEdit();
       return;
     }
